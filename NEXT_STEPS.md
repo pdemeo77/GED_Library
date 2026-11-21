@@ -75,9 +75,11 @@ IMDB/Linux: download on the office machine before the evaluation.*
 
 - [x] **HED** (row 14) — DONE 2026-11-21 (`412352d`): faithful priba port,
       5 tests incl. first property test (HED ≤ networkx exact GED)
-- [ ] **FORISolver** (row 15): exact ILP from D'Ascenzo et al. PVLDB 2025
-      (paper in `docs/papers/`), implement via `scipy.optimize.milp` (HiGHS),
-      constraints 5a–5g; verify against their published optimal solutions
+- [x] **FORISolver** (row 15) — DONE 2026-11-21: FORI formulation (Fig. 3,
+      constraints 5a–5g) via `scipy.optimize.milp` (HiGHS) + self-loop
+      extension; 8 tests, incl. equality with networkx exact GED on random
+      labeled/unlabeled graphs. PENDING: verify against the paper's published
+      optimal solutions (next session)
 - [ ] **App-BMao** (row 19, GED-EXP repo in `../ged_upstream_refs/GED-EXP/`):
       read Models/App-BMao (Python + `ged` C++ binary — assess portability),
       heuristic upper bound, beats learning methods per the paper

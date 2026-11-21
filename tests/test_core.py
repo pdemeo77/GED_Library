@@ -1215,3 +1215,102 @@ class TestFGWAlignSolver:
         from ged_lib import list_solvers
 
         assert "fgwalign" in list_solvers()
+
+
+class TestFORISolver:
+    """Tests for the FORI solver (D'Ascenzo et al., PVLDB 2025, exact ILP)."""
+
+    def test_identical_graphs_zero(self):
+        from ged_lib import FORISolver
+
+        g = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        assert FORISolver().compute(g, g) == pytest.approx(0.0)
+
+    def test_empty_graphs(self):
+        from ged_lib import FORISolver
+
+        s = FORISolver()
+        empty = nx.Graph()
+        assert s.compute(empty, empty) == pytest.approx(0.0)
+        # 3 nodes + 2 edges, unit costs
+        g = nx.path_graph(3)
+        assert s.compute(empty, g) == pytest.approx(5.0)
+        assert s.compute(g, empty) == pytest.approx(5.0)
+
+    def test_known_values_unit_costs(self):
+        from ged_lib import FORISolver
+
+        s = FORISolver()
+        # isolated nodes only: |5 - 3| node insertions
+        a = nx.Graph()
+        a.add_nodes_from(range(3))
+        b = nx.Graph()
+        b.add_nodes_from(range(5))
+        assert s.compute(a, b) == pytest.approx(2.0)
+        # P4 vs P3: delete one leaf node and its edge
+        assert s.compute(nx.path_graph(4), nx.path_graph(3)) == pytest.approx(2.0)
+
+    def test_self_loop_extension(self):
+        from ged_lib import FORISolver
+
+        loop = nx.Graph()
+        loop.add_edge(0, 0)
+        plain = nx.Graph()
+        plain.add_node(0)
+        # delete the self-loop, keep the node
+        assert FORISolver().compute(loop, plain) == pytest.approx(1.0)
+
+    def test_symmetry(self):
+        from ged_lib import FORISolver
+
+        g1 = nx.gnp_random_graph(5, 0.4, seed=1)
+        g2 = nx.gnp_random_graph(6, 0.4, seed=2)
+        s = FORISolver()
+        assert s.compute(g1, g2) == pytest.approx(s.compute(g2, g1), abs=1e-9)
+
+    def test_exact_matches_networkx_unlabeled(self):
+        """FORI is exact: must equal networkx GED (unit ins/del, free subst)."""
+        import random
+
+        from networkx.algorithms.similarity import graph_edit_distance
+
+        from ged_lib import FORISolver
+
+        random.seed(3)
+        s = FORISolver()
+        for _ in range(4):
+            g1 = nx.gnp_random_graph(random.randint(3, 6), 0.5, seed=random.randint(0, 999))
+            g2 = nx.gnp_random_graph(random.randint(3, 6), 0.5, seed=random.randint(0, 999))
+            exact = graph_edit_distance(
+                g1, g2,
+                node_subst_cost=lambda a, b: 0.0,
+                edge_subst_cost=lambda a, b: 0.0,
+            )
+            assert s.compute(g1, g2) == pytest.approx(exact)
+
+    def test_exact_matches_networkx_labeled(self):
+        """Labeled variant: node substitution 0 iff labels match (default CostModel)."""
+        import random
+
+        from networkx.algorithms.similarity import graph_edit_distance
+
+        from ged_lib import FORISolver
+
+        random.seed(4)
+        s = FORISolver()
+        for _ in range(4):
+            g1 = nx.gnp_random_graph(random.randint(3, 6), 0.5, seed=random.randint(0, 999))
+            g2 = nx.gnp_random_graph(random.randint(3, 6), 0.5, seed=random.randint(0, 999))
+            for n in g1:
+                g1.nodes[n]["label"] = random.choice(["C", "N"])
+            for n in g2:
+                g2.nodes[n]["label"] = random.choice(["C", "N"])
+            exact = graph_edit_distance(
+                g1, g2, node_match=lambda a, b: a.get("label") == b.get("label")
+            )
+            assert s.compute(g1, g2) == pytest.approx(exact)
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "fori" in list_solvers()

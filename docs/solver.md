@@ -14,7 +14,7 @@
 | 12 | gedgnnfull — GEDGNNFullSolver | — | neurale + k-best | Piao et al. (2023), PVLDB ⬜ titolo | ChengzhiPiao/GEDGNN |
 | 13 | grasp — GraspSolver | — | neurale | Lee et al. ⬜ titolo/venue | JunkyuLee1/Grasp |
 | 14 | hed — HEDSolver ✅ aggiunto | — | classico | Fischer, Serrat, Riesen & Bunke (2015), Approximation of graph edit distance based on Hausdorff matching, Pattern Recognition 48(2) | https://github.com/priba/aproximated_ged (port fedele: HausdorffEditDistance.py + VanillaHED.py) |
-| 15 | fori — FORISolver (da aggiungere, esatto) | — | **exact ILP** | D'Ascenzo, Meffert, Mutzel, Rossi (2025), Enhancing GED Computation: Stronger and Orientation-based ILP Formulations, PVLDB 18(11) — implementazione nostra via scipy.optimize.milp (paper in docs/papers) | 
+| 15 | fori — FORISolver ✅ aggiunto | — | **exact ILP** | D'Ascenzo, Meffert, Mutzel, Rossi (2025), Enhancing GED Computation: Stronger and Orientation-based ILP Formulations, PVLDB 18(11) — implementazione nostra via scipy.optimize.milp (HiGHS), formulazione FORI (vincoli 5a–5g) + estensione self-loop; verificato == GED esatto networkx (etichettati e non) | 
 https://github.com/meffertj/FORI-GED (solo come riferimento; implementazione indipendente) |
 | 16 | DiffGED | — | diffusion | Wei Huang, Hanchen Wang, Dong Wen, Wenjie Zhang, Ying Zhang, Xuemin Lin:
 DiffGED: Computing Graph Edit Distance via Diffusion-based Graph Matching. CoRR abs/2503.18245 (2025) | Disponibile localmente|
