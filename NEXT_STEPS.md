@@ -78,8 +78,10 @@ IMDB/Linux: download on the office machine before the evaluation.*
 - [x] **FORISolver** (row 15) — DONE 2026-11-21: FORI formulation (Fig. 3,
       constraints 5a–5g) via `scipy.optimize.milp` (HiGHS) + self-loop
       extension; 8 tests, incl. equality with networkx exact GED on random
-      labeled/unlabeled graphs. PENDING: verify against the paper's published
-      optimal solutions (next session)
+      labeled/unlabeled graphs. **VERIFIED vs exact ground truth: 80/80
+      pairs match TaGED AIDS optimal GED** (0.1 s; the paper's own tables
+      only report aggregate stats, not per-instance optima). Optional follow-
+      up: CI-skipped real-data test for this check
 - [ ] **App-BMao** (row 19, GED-EXP repo in `../ged_upstream_refs/GED-EXP/`):
       read Models/App-BMao (Python + `ged` C++ binary — assess portability),
       heuristic upper bound, beats learning methods per the paper
