@@ -94,7 +94,7 @@ class FORISolver(GEDSolver):
         )
         arcs2 = sorted(arcs2 + [(b, a) for a, b in arcs2] + [(k, k) for k in loops2])
         n_a1, n_a2 = len(arcs1), len(arcs2)
-        rev2 = {(l, k): b for b, (k, l) in enumerate(arcs2) if k != l}
+        rev2 = {(ll, kk): b for b, (kk, ll) in enumerate(arcs2) if kk != ll}
 
         m1, m2 = len(loops1), len(loops2)
         n_x = n1 * n2
@@ -121,8 +121,8 @@ class FORISolver(GEDSolver):
                 )
         for a, (i, j) in enumerate(arcs1):
             e1 = (nodes1[i], nodes1[j])
-            for b, (k, l) in enumerate(arcs2):
-                e2 = (nodes2[k], nodes2[l])
+            for b, (kk, ll) in enumerate(arcs2):
+                e2 = (nodes2[kk], nodes2[ll])
                 obj[z_idx(a, b)] = (
                     cm.edge_sub_cost(g1, g2, e1, e2)
                     - cm.edge_del_cost(g1, e1)
@@ -173,12 +173,12 @@ class FORISolver(GEDSolver):
         for i in range(n1):
             out_arcs = [(a, arcs1[a][1]) for a in range(n_a1) if arcs1[a][0] == i]
             in_arcs = [(a, arcs1[a][0]) for a in range(n_a1) if arcs1[a][1] == i]
-            for b, (k, l) in enumerate(arcs2):
+            for b, (kk, ll) in enumerate(arcs2):
                 entries: list[tuple[int, float]] = [(z_idx(a, b), 1.0) for a, _ in out_arcs]
-                b_rev = rev2.get((k, l))
+                b_rev = rev2.get((kk, ll))
                 if b_rev is not None:
                     entries += [(z_idx(a, b_rev), 1.0) for a, _ in in_arcs]
-                entries.append((x_idx(i, k), -1.0))
+                entries.append((x_idx(i, kk), -1.0))
                 add_row(entries, 0.0)
         # Loop extension: a self-loop of g1 can only map to a self-loop of g2
         # on the matched node.
