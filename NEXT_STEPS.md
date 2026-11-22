@@ -104,7 +104,16 @@ IMDB/Linux: download on the office machine before the evaluation.*
 - [ ] **GraphEdX** (row 18, structlearning/GraphEdX), **DiffGED** (row 16,
       code in `../ged_upstream_refs/DiffGED/`), **GELATO** (row 17,
       BorgwardtLab/Gelato)
-- [ ] Wave 2 (post-evaluation): SDTED, ERIC, GENN-A* (all in GED-EXP)
+- [x] **BPSolver** (row 20) — DONE 2026-11-22: faithful Riesen-Bunke 2009 —
+      same cost matrix as HungarianSolver but recomputes the TRUE induced
+      edit-path cost → certified upper bound (closes the gap left by the
+      hungarian estimate finding). Order-dependent among LAP ties (both
+      orientations valid bounds; documented). 5 tests; MAE 1.88 vs hungarian
+      6.00 on 200 real AIDS pairs. hungarian stays as-is pending decision.
+- [ ] Wave 2 (post-evaluation): SDTED (Bause et al. ECML PKDD'24 — paper
+      paywalled, fetch needed), ERIC, GENN-A* (all in GED-EXP). GELATO is
+      NEURAL (GNN autoregressive, ICLR'26) — needs training, budget a long
+      session.
 
 ### 5. Code quality phases (P2/P3/P4)
 

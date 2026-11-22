@@ -1430,3 +1430,60 @@ class TestAppBMaoSolver:
         from ged_lib import list_solvers
 
         assert "appbmao" in list_solvers()
+
+
+class TestBPSolver:
+    """Tests for the faithful Riesen-Bunke BP solver (certified upper bound)."""
+
+    def test_identical_graphs_zero(self):
+        from ged_lib import BPSolver
+
+        g = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        assert BPSolver().compute(g, g) == pytest.approx(0.0)
+
+    def test_empty_graphs(self):
+        from ged_lib import BPSolver
+
+        s = BPSolver()
+        empty = nx.Graph()
+        g = nx.path_graph(3)
+        assert s.compute(empty, empty) == pytest.approx(0.0)
+        assert s.compute(empty, g) == pytest.approx(5.0)
+        assert s.compute(g, empty) == pytest.approx(5.0)
+
+    def test_both_orientations_are_upper_bounds(self):
+        """BP is order-dependent among LAP ties, but every orientation is a
+        valid upper bound (exact GED 7.0 for this pair; BP gives 17/13)."""
+        from ged_lib import BPSolver, FORISolver
+
+        g1 = nx.gnp_random_graph(6, 0.4, seed=1)
+        g2 = nx.gnp_random_graph(8, 0.4, seed=2)
+        s, exact = BPSolver(), FORISolver()
+        ex = exact.compute(g1, g2)
+        assert s.compute(g1, g2) >= ex - 1e-9
+        assert s.compute(g2, g1) >= ex - 1e-9
+
+    def test_upper_bound_vs_exact_oracle(self):
+        """BP recomputes the true induced edit cost: must be >= exact GED.
+
+        This is the property HungarianSolver lacks (its matrix-sum estimate
+        can fall below the exact GED).
+        """
+        import random
+
+        from ged_lib import BPSolver, FORISolver
+
+        rng = random.Random(21)
+        bp, exact = BPSolver(), FORISolver()
+        for _ in range(8):
+            g1 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            g2 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            for g in (g1, g2):
+                for n in g:
+                    g.nodes[n]["label"] = rng.choice(["C", "N"])
+            assert bp.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "bp" in list_solvers()

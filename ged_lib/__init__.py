@@ -22,6 +22,7 @@ __all__ = [
     "list_solvers",
     "set_seed",
     "HungarianSolver",
+    "BPSolver",
     "HEDSolver",
     "FORISolver",
     "AppBMaoSolver",
@@ -77,6 +78,7 @@ def list_solvers() -> dict[str, type[GEDSolver]]:
 
 
 from ged_lib.solvers.hungarian import HungarianSolver
+from ged_lib.solvers.bp import BPSolver
 from ged_lib.solvers.hed import HEDSolver
 from ged_lib.solvers.fori import FORISolver
 from ged_lib.solvers.appbmao import AppBMaoSolver
