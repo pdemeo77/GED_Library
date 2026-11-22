@@ -92,9 +92,15 @@ IMDB/Linux: download on the office machine before the evaluation.*
       pairs match TaGED AIDS optimal GED** (0.1 s; the paper's own tables
       only report aggregate stats, not per-instance optima). Optional follow-
       up: CI-skipped real-data test for this check
-- [ ] **App-BMao** (row 19, GED-EXP repo in `../ged_upstream_refs/GED-EXP/`):
-      read Models/App-BMao (Python + `ged` C++ binary — assess portability),
-      heuristic upper bound, beats learning methods per the paper
+- [x] **App-BMao** (row 19) — DONE 2026-11-22: independent paper-based
+      implementation (GED-EXP is AGPL, this repo is MIT; reference C++
+      LijunChang/Graph_Edit_Distance is MIT, cloned for verification).
+      Algorithm 2 (PACMMOD 2025) + lbBMa (TKDE 2023 Eq. 5-7) + frequency-aware
+      connected matching order. 7 tests: upper bound vs FORI (incl.
+      cross-alphabet labels — caught the per-graph label-coding bug, same
+      class as the GEDGW fix), monotonicity in t (Lemma 5.2), convergence for
+      large t. **MAE 0.0000 on 200 real AIDS pairs (≤10 nodes) vs TaGED
+      exact**, t=30 default (upstream hyperparameters.json)
 - [ ] **GraphEdX** (row 18, structlearning/GraphEdX), **DiffGED** (row 16,
       code in `../ged_upstream_refs/DiffGED/`), **GELATO** (row 17,
       BorgwardtLab/Gelato)

@@ -1347,3 +1347,86 @@ class TestFORISolver:
             assert s.compute(graphs[i1], graphs[i2]) == pytest.approx(entry[0])
             checked += 1
         assert checked >= 10, "expected at least 10 small AIDS pairs with TaGED ground truth"
+
+
+class TestAppBMaoSolver:
+    """Tests for the App-BMao solver (Xu & Chang 2025, Algorithm 2)."""
+
+    def test_identical_graphs_zero(self):
+        from ged_lib import AppBMaoSolver
+
+        g = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        for n in g:
+            g.nodes[n]["label"] = "C"
+        assert AppBMaoSolver(t=5).compute(g, g) == pytest.approx(0.0)
+
+    def test_empty_graphs(self):
+        from ged_lib import AppBMaoSolver
+
+        s = AppBMaoSolver()
+        empty = nx.Graph()
+        g = nx.path_graph(3)
+        assert s.compute(empty, empty) == pytest.approx(0.0)
+        # insert 3 nodes + 2 edges
+        assert s.compute(empty, g) == pytest.approx(5.0)
+        assert s.compute(g, empty) == pytest.approx(5.0)
+
+    def test_symmetry(self):
+        from ged_lib import AppBMaoSolver
+
+        g1 = nx.gnp_random_graph(6, 0.4, seed=1)
+        g2 = nx.gnp_random_graph(8, 0.4, seed=2)
+        s = AppBMaoSolver(t=10)
+        assert s.compute(g1, g2) == pytest.approx(s.compute(g2, g1), abs=1e-9)
+
+    def test_upper_bound_vs_exact_oracle(self):
+        """App-BMao returns an upper bound of the exact GED (FORI oracle).
+
+        Includes cross-alphabet labels: the two graphs draw labels from
+        DIFFERENT pools, the case that exposed the per-graph label-coding
+        bug (same class as the GEDGW label-encoding fix).
+        """
+        import random
+
+        from ged_lib import AppBMaoSolver, FORISolver
+
+        rng = random.Random(11)
+        exact, app = FORISolver(), AppBMaoSolver(t=30)
+        for _ in range(6):
+            g1 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            g2 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            for n in g1:
+                g1.nodes[n]["label"] = rng.choice(["Cl", "Li", "Na"])
+            for n in g2:
+                g2.nodes[n]["label"] = rng.choice(["F", "Li", "K"])
+            assert app.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    def test_monotone_non_increasing_in_t(self):
+        """Lemma 5.2: larger t never increases the estimate."""
+        from ged_lib import AppBMaoSolver
+
+        g1 = nx.gnp_random_graph(9, 0.35, seed=3)
+        g2 = nx.gnp_random_graph(10, 0.35, seed=4)
+        vals = [AppBMaoSolver(t=t).compute(g1, g2) for t in (1, 3, 10, 30, 100)]
+        assert all(vals[i] >= vals[i + 1] - 1e-9 for i in range(len(vals) - 1))
+
+    def test_converges_to_exact_for_large_t(self):
+        """With a generous budget App-BMao reaches the exact GED."""
+        import random
+
+        from ged_lib import AppBMaoSolver, FORISolver
+
+        rng = random.Random(12)
+        exact, app = FORISolver(), AppBMaoSolver(t=2000)
+        for _ in range(3):
+            g1 = nx.gnp_random_graph(rng.randint(4, 7), 0.5, seed=rng.randint(0, 999))
+            g2 = nx.gnp_random_graph(rng.randint(4, 7), 0.5, seed=rng.randint(0, 999))
+            for g in (g1, g2):
+                for n in g:
+                    g.nodes[n]["label"] = rng.choice(["C", "N"])
+            assert app.compute(g1, g2) == pytest.approx(exact.compute(g1, g2))
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "appbmao" in list_solvers()
