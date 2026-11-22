@@ -110,10 +110,21 @@ IMDB/Linux: download on the office machine before the evaluation.*
       hungarian estimate finding). Order-dependent among LAP ties (both
       orientations valid bounds; documented). 5 tests; MAE 1.88 vs hungarian
       6.00 on 200 real AIDS pairs. hungarian stays as-is pending decision.
-- [ ] Wave 2 (post-evaluation): SDTED (Bause et al. ECML PKDD'24 — paper
-      paywalled, fetch needed), ERIC, GENN-A* (all in GED-EXP). GELATO is
+- [x] **SDTEDSolver** (row 21) — DONE 2026-11-22: paper-based (user retrieved
+      arXiv:2312.04123; Java reference has NO license → independent impl, like
+      AGPL-safe policy). cNT (Alg. 2) + SDTED (Alg. 1, level weights w^i) +
+      Riesen-Bunke assembly with true induced edit cost (subclasses BPSolver);
+      canonical-encoding cache (Sec. 4.4). Params height=10/k=0/w=1 defaults.
+      9 tests incl. config sweep bound checks; **MAE 1.38 vs BP 1.88** on 200
+      real AIDS pairs. NOTE: on random synthetic graphs height=1 beats h=10
+      (deep random labels add noise) — height matters per-dataset.
+- [ ] Wave 2 (post-evaluation): ERIC, GENN-A* (all in GED-EXP). GELATO is
       NEURAL (GNN autoregressive, ICLR'26) — needs training, budget a long
-      session.
+      session. GraphEdX (row 18), DiffGED (row 16) neural likewise.
+- [x] **ExactGED paper** (D'Ascenzo et al., `docs/papers/ExactGED_cameraready.pdf`):
+      ILP benchmarking + PUBLISHED OPTIMAL SOLUTIONS DATASET by the FORI
+      authors — use in the verification phase to cross-check FORI (and all
+      solvers) against independent published optima.
 
 ### 5. Code quality phases (P2/P3/P4)
 

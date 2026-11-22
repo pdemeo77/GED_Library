@@ -1487,3 +1487,81 @@ class TestBPSolver:
         from ged_lib import list_solvers
 
         assert "bp" in list_solvers()
+
+
+class TestSDTEDSolver:
+    """Tests for the SDTED solver (Bause et al., ECML PKDD 2024)."""
+
+    def test_identical_graphs_zero(self):
+        from ged_lib import SDTEDSolver
+
+        g = nx.Graph([(0, 1), (1, 2), (2, 0), (2, 3)])
+        for n in g:
+            g.nodes[n]["label"] = "C"
+        assert SDTEDSolver().compute(g, g) == pytest.approx(0.0)
+
+    def test_empty_graphs(self):
+        from ged_lib import SDTEDSolver
+
+        s = SDTEDSolver()
+        empty = nx.Graph()
+        g = nx.path_graph(3)
+        assert s.compute(empty, empty) == pytest.approx(0.0)
+        assert s.compute(empty, g) == pytest.approx(5.0)
+        assert s.compute(g, empty) == pytest.approx(5.0)
+
+    def test_upper_bound_vs_exact_oracle(self):
+        """SDTED derives a real edit path: must be >= exact GED (FORI)."""
+        import random
+
+        from ged_lib import FORISolver, SDTEDSolver
+
+        rng = random.Random(31)
+        exact, sdt = FORISolver(), SDTEDSolver()
+        for _ in range(6):
+            g1 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            g2 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            for g in (g1, g2):
+                for n in g:
+                    g.nodes[n]["label"] = rng.choice(["C", "N"])
+            assert sdt.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    @pytest.mark.parametrize(
+        "kwargs", [{"height": 1}, {"k": 1}, {"w": 0.5}, {"height": 3, "k": 1, "w": 0.5}]
+    )
+    def test_configurations_upper_bound(self, kwargs):
+        """The bound property holds across parameter configurations."""
+        import random
+
+        from ged_lib import FORISolver, SDTEDSolver
+
+        rng = random.Random(32)
+        exact, sdt = FORISolver(), SDTEDSolver(**kwargs)
+        for _ in range(3):
+            g1 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            g2 = nx.gnp_random_graph(rng.randint(3, 7), 0.5, seed=rng.randint(0, 999))
+            for g in (g1, g2):
+                for n in g:
+                    g.nodes[n]["label"] = rng.choice(["C", "N"])
+            assert sdt.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    def test_disconnected_graph(self):
+        """Neighborhood trees live in the root's component (BFS stops)."""
+        from ged_lib import FORISolver, SDTEDSolver
+
+        g1 = nx.Graph()
+        g1.add_nodes_from(range(4))
+        g1.add_edge(0, 1)
+        g2 = nx.Graph()
+        g2.add_nodes_from(range(4))
+        g2.add_edge(0, 1)
+        g2.add_edge(2, 3)
+        sdt, exact = SDTEDSolver(), FORISolver()
+        # one edge insertion; SDTED finds the optimum here
+        assert sdt.compute(g1, g2) == pytest.approx(1.0)
+        assert sdt.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "sdted" in list_solvers()
