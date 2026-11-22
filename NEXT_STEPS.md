@@ -66,10 +66,20 @@ TestGraspFixes, TestUpstreamAlignmentFixes).
 *AIDS TaGED downloaded and validated (245,350 pairs, values identical).
 IMDB/Linux: download on the office machine before the evaluation.*
 
-### 3. Property-based tests with exact GED
+### 3. Property-based tests with exact GED ✅ DONE 2026-11-22
 
-- [ ] networkx `graph_edit_distance` on small random graphs: identity → 0,
-      symmetry, approximation ≥ exact − tolerance, sanity of unsupervised solvers
+- [x] `tests/test_properties.py`: identity → 0, symmetry, non-negativity for
+      hungarian/hed/fori; **HED ≤ exact** (FORI as fast exact oracle, replacing
+      the slow networkx `graph_edit_distance`); OT-solver sanity (non-negative,
+      finite). Plus CI-skipped FORI-vs-TaGED real-data test in `test_core.py`
+      (40 AIDS pairs, verified 80/80 yesterday).
+- Findings recorded: HungarianSolver is NOT a guaranteed upper bound
+      (degree-based edge-cost estimate in the matrix; hungarian < exact on
+      1/30 random pairs) — pending design decision: make it a true BP
+      implementation (recompute edit-path cost from the assignment) or
+      document as heuristic estimate. FGWAlign-Light identity ≠ 0 on some
+      graphs (Sinkhorn non-convergence) — inherent to the Light variant,
+      not a bug. GEDGW is not a metric (no identity/symmetry) by design.
 
 ### 4. New solvers
 

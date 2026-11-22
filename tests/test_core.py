@@ -1314,3 +1314,36 @@ class TestFORISolver:
         from ged_lib import list_solvers
 
         assert "fori" in list_solvers()
+
+    def test_exact_matches_taged_aids(self):
+        """Real-data check: FORI must equal the TaGED certified-optimal GED.
+
+        Skipped when TaGED.json has not been downloaded
+        (scripts/download_taged.py). Same convention as the trainer tests.
+        """
+        from pathlib import Path
+
+        from ged_lib import FORISolver, load_dataset
+        from ged_lib.dataset.loader import load_taged, taged_lookup
+
+        taged_path = Path(__file__).resolve().parent.parent / "True_GED" / "AIDS" / "TaGED.json"
+        if not taged_path.exists():
+            pytest.skip("TaGED.json not downloaded (scripts/download_taged.py)")
+
+        graphs, pairs = load_dataset("AIDS")
+        taged = load_taged("AIDS")
+        s = FORISolver()
+        checked = 0
+        for i1, i2, _ in pairs:
+            if checked >= 40:
+                break
+            if i1 not in graphs or i2 not in graphs:
+                continue
+            entry = taged_lookup(taged, i1, i2)
+            if entry is None:
+                continue
+            if graphs[i1].number_of_nodes() > 8 or graphs[i2].number_of_nodes() > 8:
+                continue
+            assert s.compute(graphs[i1], graphs[i2]) == pytest.approx(entry[0])
+            checked += 1
+        assert checked >= 10, "expected at least 10 small AIDS pairs with TaGED ground truth"
