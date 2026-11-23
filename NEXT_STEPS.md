@@ -4,7 +4,7 @@
 > on any device) should start here. Update this file when work is completed or
 > priorities change. Detailed context lives in the referenced files.
 
-**Last updated:** 2026-11-20 (session 16)
+**Last updated:** 2026-11-23 (session 21)
 **Repo state:** public, CI green (pytest 3.10/3.11/3.12 + ruff report-only)
 
 ---
@@ -107,11 +107,23 @@ IMDB/Linux: download on the office machine before the evaluation.*
       target_mode "raw". 7 tests incl. learnability + trainer integration.
       NOTE: run `pytest tests -q` at the start of the next session (full
       suite not re-run after the final fix; expect 134 green).
-- [ ] **GELATO** (row 17): MIT port — clone BorgwardtLab/Gelato next
+- [x] **GELATO** (row 17) — DONE 2026-11-23: faithful MIT port of
+      BorgwardtLab/Gelato (LinkGNN + greedy/k-ensemble autoregressive
+      inference + sub-problem link training in GEDTrainer; torch_scatter
+      replaced by native ops). **Fidelity verified: MAE 0.0000 vs upstream
+      on their own AIDS test split (100/100 pairs).** 9 tests (CI-safe
+      synthetic-TaGED trainer test); suite 143/143.
+      DEFERRED: reusing upstream checkpoints on our AIDS CSV needs their
+      label-id mapping (theirs 0..28 ≠ our alphabetical labels.json;
+      structural-isomorphism alignment started, dominant labels clean
+      2=C/3=N/0=O/1=S, rare labels still ambiguous). Our evaluation will
+      train via GEDTrainer on our TaGED anyway — see session 21 log.
+- [ ] **DiffGED** (row 16): paper-based (same authors as FiffGED) — GitHub
+      (piupiupiuu/DiffGED) has NO license; local copy only for output
+      verification. Paper already in docs/papers/2503.18245v1-DiffGED.pdf.
+      NEXT UP (user decision 2026-11-23: focus resources here). Same
+      author: DiffMatch (VLDB), GEDRanker (NeurIPS'25) — future additions.
 - [ ] **ERIC** (NeurIPS'22): paper-based (GED-EXP copy is AGPL)
-- [ ] **DiffGED** (row 16): paper-based — GitHub (piupiupiuu/DiffGED) has NO
-      license; local copy only for output verification. Same author:
-      DiffMatch (VLDB), GEDRanker (NeurIPS'25) — possible future additions.
 - [ ] **GENN-A***: assess (unlicensed local copy, Cython build)
 - [x] **BPSolver** (row 20) — DONE 2026-11-22: faithful Riesen-Bunke 2009 —
       same cost matrix as HungarianSolver but recomputes the TRUE induced

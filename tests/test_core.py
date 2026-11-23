@@ -1690,3 +1690,209 @@ class TestGraphEdXSolver:
         from ged_lib import list_solvers
 
         assert "graphedx" in list_solvers()
+
+
+class TestGelatoSolver:
+    """Tests for the Gelato solver (Pellizzoni et al., ICLR 2026, MIT port)."""
+
+    @staticmethod
+    def _solver(**kw):
+        from ged_lib.solvers.neural.gelato import GelatoSolver
+
+        kw.setdefault("hidden_dim", 32)
+        kw.setdefault("num_layers", 2)
+        return GelatoSolver(**kw)
+
+    def test_compute_float_and_upper_bound(self):
+        """Induced matching cost of a complete matching bounds exact GED."""
+        import random
+        import torch
+
+        from ged_lib import FORISolver
+
+        torch.manual_seed(0)
+        s = self._solver(k=2)
+        fori = FORISolver()
+        rng = random.Random(1)
+        for _ in range(4):
+            a = nx.gnp_random_graph(rng.randint(3, 5), 0.5, seed=rng.randint(0, 999))
+            b = nx.gnp_random_graph(rng.randint(3, 5), 0.5, seed=rng.randint(0, 999))
+            for g in (a, b):
+                for n in g:
+                    g.nodes[n]["label"] = n % 3
+            assert s.compute(a, b) >= fori.compute(a, b) - 1e-9
+        assert s.compute(nx.path_graph(3), nx.path_graph(4)) >= 0.0
+
+    def test_simple_inference_complete_matching(self):
+        import torch
+
+        torch.manual_seed(0)
+        s = self._solver(k=1)
+        m = s.core.simple_inference(s.nx_to_data(nx.path_graph(4)), s.nx_to_data(nx.path_graph(5)))
+        assert m.shape == (4,)
+        assert (m >= 0).all()
+        assert len(set(m.tolist())) == 4 and set(m.tolist()) <= set(range(5))
+
+    def test_forward_tuple(self):
+        """Dict interface used by GEDTrainer evaluation."""
+        import torch
+
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+
+        torch.manual_seed(0)
+        s = self._solver(k=1)
+        a, b = nx.path_graph(3), nx.path_graph(4)
+        for g in (a, b):
+            for n in g:
+                g.nodes[n]["label"] = "C"
+        data = nx_to_neural_data(a, b, num_labels=29, label_map={"C": 4}, target_mode="raw")
+        out = s(data)
+        assert isinstance(out, tuple) and out[0].shape == (1,) and out[1].shape == (1,)
+        assert out[0].item() >= 0.0
+
+    def test_training_instance_structure(self):
+        import torch
+
+        from ged_lib.solvers.neural.gelato import build_gelato_training_instances
+
+        torch.manual_seed(0)
+        s = self._solver()
+        a = nx.Graph([(0, 1), (1, 2)])
+        b = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        for g in (a, b):
+            for n in g:
+                g.nodes[n]["label"] = 0
+        full = torch.tensor([0, 1, 2])
+        inst = build_gelato_training_instances(
+            [(s.nx_to_data(a), s.nx_to_data(b), full)], num_instances_per_pair=3
+        )
+        assert len(inst) == 3
+        d = inst[0]  # first instance = empty partial matching -> all pairs positive
+        assert d.x.dtype == torch.int8
+        assert (d.edge_label == 1).sum() == 3
+        assert d.edge_label_index.shape[1] >= 3  # negatives may also exist
+        assert (d.edge_label_index[0] < 3).all() and (d.edge_label_index[1] >= 3).all()
+
+    def test_link_forward_and_gradients(self):
+        import torch
+        import torch.nn.functional as F
+        from torch_geometric.data import Batch
+
+        from ged_lib.solvers.neural.gelato import build_gelato_training_instances
+
+        torch.manual_seed(0)
+        s = self._solver()
+        s.train()
+        a = nx.Graph([(0, 1), (1, 2)])
+        b = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        for g in (a, b):
+            for n in g:
+                g.nodes[n]["label"] = 0
+        full = torch.tensor([0, 1, 2])
+        inst = build_gelato_training_instances(
+            [(s.nx_to_data(a), s.nx_to_data(b), full)], num_instances_per_pair=2
+        )
+        batch = Batch.from_data_list(inst)
+        logits = s.core(batch)
+        loss = F.binary_cross_entropy_with_logits(logits, batch.edge_label.float())
+        loss.backward()
+        grads = [p for p in s.core.parameters() if p.grad is not None and p.grad.abs().sum() > 0]
+        assert len(grads) > 0
+
+    def test_learns_toward_true_ged(self):
+        """Sub-problem link training on synthetic pairs with optimal
+        matchings must improve compute() toward the exact GED (FORI)."""
+        import random
+
+        import torch
+        import torch.nn.functional as F
+
+        from ged_lib import FORISolver
+        from ged_lib.solvers.neural.gelato import build_gelato_training_instances
+
+        torch.manual_seed(0)
+        s = self._solver(k=1)
+        fori = FORISolver()
+        rng = random.Random(3)
+        items, pairs = [], []
+        for seed in range(5):
+            g = nx.gnp_random_graph(rng.randint(4, 6), 0.5, seed=seed)
+            nodes = sorted(g.nodes())
+            for n in g:
+                g.nodes[n]["label"] = n % 2
+            # identical pair: identity matching is optimal (GED 0)
+            items.append((s.nx_to_data(g), s.nx_to_data(g.copy()), torch.arange(len(nodes))))
+            pairs.append((g, g.copy()))
+            # delete one node: identity on the survivors is optimal
+            k = nodes[-1]
+            gd = g.copy()
+            gd.remove_node(k)
+            surv = [n for n in sorted(gd.nodes())]
+            full = torch.tensor(surv)  # survivor i-th -> same node in g
+            items.append((s.nx_to_data(gd), s.nx_to_data(g.copy()), full))
+            pairs.append((gd, g.copy()))
+        instances = build_gelato_training_instances(items, num_instances_per_pair=6)
+        opt = torch.optim.Adam(s.core.parameters(), lr=1e-3)
+        s.train()
+        from torch_geometric.data import Batch
+
+        for _ in range(120):
+            perm = torch.randperm(len(instances))[:32]
+            batch = Batch.from_data_list([instances[i] for i in perm.tolist()])
+            opt.zero_grad()
+            logits = s.core(batch)
+            y = batch.edge_label.float()
+            pos_weight = (y == 0).sum() / (y == 1).sum().clamp(min=1)
+            loss = F.binary_cross_entropy_with_logits(logits, y, pos_weight=pos_weight)
+            loss.backward()
+            opt.step()
+        s.eval()
+        mae = sum(abs(s.compute(a, b) - fori.compute(a, b)) for a, b in pairs) / len(pairs)
+        assert mae < 3.0, f"model failed to learn (MAE {mae:.2f})"
+
+    def test_trainer_link_integration(self, tmp_path):
+        """GEDTrainer delegates Gelato to the sub-problem link protocol
+        (synthetic TaGED, like TestTrainerMappingLoss — CI-safe)."""
+        import torch
+
+        from ged_lib.solvers.neural.trainer import GEDTrainer
+
+        torch.manual_seed(0)
+        trainer = GEDTrainer(
+            self._solver(k=1, instances_per_pair=3),
+            dataset_name="AIDS",
+            num_epochs=1,
+            batch_size=8,
+            max_pairs=4,
+            save_dir=str(tmp_path / "ckpts"),
+            mapping_loss=False,
+        )
+        taged = {}
+        for id1, id2, ged in trainer.train_pairs:
+            n1 = trainer.graphs[id1].number_of_nodes()
+            n2 = trainer.graphs[id2].number_of_nodes()
+            taged[(id1, id2)] = (ged, 1.0, 0.0, 0.0, [list(range(min(n1, n2)))])
+        trainer._taged = taged
+        history = trainer.train()
+        assert len(history["train_loss"]) == 1
+        assert history["train_loss"][0] == history["train_loss"][0]  # finite
+
+    def test_trainer_requires_taged(self, tmp_path):
+        from ged_lib.solvers.neural.trainer import GEDTrainer
+
+        trainer = GEDTrainer(
+            self._solver(),
+            dataset_name="AIDS",
+            num_epochs=1,
+            max_pairs=2,
+            save_dir=str(tmp_path / "ckpts"),
+            mapping_loss=False,
+        )
+        trainer._taged = None  # may exist locally; force the missing case
+        with pytest.raises(ValueError, match="TaGED"):
+            trainer.train()
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "gelato" in list_solvers()

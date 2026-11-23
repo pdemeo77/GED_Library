@@ -94,6 +94,7 @@ class GEDTrainer:
 
         self.num_labels = 1
         self._graph_cache: dict = {}  # gid -> {edge_index, features, n, m}
+        self._gelato_cache: dict = {}  # gid -> gelato-format Data (see _train_gelato_link)
         self._load_data()
 
     def _load_data(self) -> None:
@@ -259,6 +260,9 @@ class GEDTrainer:
         Returns:
             Dictionary with training history (losses and metrics per epoch).
         """
+        if type(self.model).__name__ == "GelatoSolver":
+            return self._train_gelato_link()
+
         from ged_lib.solvers.neural.ged_matrix import fixed_mapping_loss
 
         optimizer = torch.optim.Adam(
@@ -367,6 +371,125 @@ class GEDTrainer:
             print(
                 f"Epoch {epoch + 1}/{self.num_epochs}: "
                 f"loss={avg_loss:.6f}, val_mae={val_mae:.4f}, val_rho={val_rho:.4f}"
+            )
+
+            if (epoch + 1) % 5 == 0 or epoch == self.num_epochs - 1:
+                self._save_checkpoint(epoch + 1)
+
+        return history
+
+    def _train_gelato_link(self) -> dict:
+        """Gelato training loop (upstream train.py protocol).
+
+        Sub-problem link prediction: for every train pair with a TaGED
+        optimal matching, ``GelatoSolver.instances_per_pair`` sub-problems
+        are sampled by masking random subsets of the matching; positives
+        are the remaining optimal pairs, negatives are unmatched pairs in
+        different WL orbits; loss is BCE-with-logits with
+        pos_weight = #neg/#pos; optimizer AdamW with weight decay 0
+        (upstream defaults).
+
+        NOTE: here ``batch_size`` counts sub-problem INSTANCES (upstream
+        256), not graph pairs. The full upstream budget is large
+        (pairs x instances_per_pair Data objects in memory) — cap it via
+        ``max_pairs`` / ``GelatoSolver(instances_per_pair=...)``.
+
+        Returns:
+            Dictionary with training history (losses and metrics per epoch).
+        """
+        import torch.nn.functional as F
+        from torch_geometric.loader import DataLoader
+
+        from ged_lib.dataset.loader import taged_lookup
+        from ged_lib.solvers.neural.gelato import build_gelato_training_instances
+
+        if self._taged is None:
+            raise ValueError(
+                "GelatoSolver training requires the TaGED ground truth "
+                "(python scripts/download_taged.py)"
+            )
+        model = self.model
+        if self.label_map and model.label_map is None:
+            model.label_map = self.label_map
+
+        def graph_data(gid):
+            if gid not in self._gelato_cache:
+                self._gelato_cache[gid] = model.nx_to_data(self.graphs[gid], self.label_map)
+            return self._gelato_cache[gid]
+
+        # (smaller, larger, optimal matching small->large) training items;
+        # TaGED matchings always index the smaller graph (upstream
+        # reorder_graph_pairs small_to_large convention)
+        items = []
+        for id1, id2, _ged in self.train_pairs:
+            entry = taged_lookup(self._taged, id1, id2)
+            if entry is None or not entry[4]:
+                continue
+            mappings = [m for m in entry[4] if len(m) > 0]
+            if not mappings:
+                continue
+            full = torch.as_tensor(mappings[0], dtype=torch.long)
+            d1, d2 = graph_data(id1), graph_data(id2)
+            n1, n2 = d1.x.shape[0], d2.x.shape[0]
+            if full.shape[0] == n1 and n1 <= n2:
+                items.append((d1, d2, full))
+            elif full.shape[0] == n2 and n2 < n1:
+                items.append((d2, d1, full))
+        if not items:
+            raise ValueError("No TaGED matchings usable for Gelato training.")
+
+        instances = build_gelato_training_instances(
+            items, num_instances_per_pair=model.instances_per_pair
+        )
+        loader = DataLoader(instances, batch_size=self.batch_size, shuffle=True)
+
+        optimizer = torch.optim.AdamW(
+            model.parameters(), lr=self.learning_rate, weight_decay=0.0
+        )
+
+        history = {"train_loss": [], "val_mae": [], "val_spearman": []}
+        for epoch in range(self.num_epochs):
+            model.train()
+            epoch_loss = 0.0
+            n_batches = 0
+            for batch in loader:
+                optimizer.zero_grad()
+                logits = model.core(batch)
+                y = batch.edge_label.float()
+                num_pos = (y == 1).sum()
+                num_neg = (y == 0).sum()
+                pos_weight = num_neg / num_pos.clamp(min=1)
+                loss = F.binary_cross_entropy_with_logits(logits, y, pos_weight=pos_weight)
+                loss.backward()
+                optimizer.step()
+                epoch_loss += loss.item()
+                n_batches += 1
+            avg_loss = epoch_loss / max(n_batches, 1)
+
+            # validation: inference MAE on val pairs (upstream selects the
+            # checkpoint on the val-split matching cost error)
+            model.eval()
+            preds, gts = [], []
+            with torch.no_grad():
+                for id1, id2, true_ged in self.val_pairs[:500]:
+                    preds.append(model.compute(self.graphs[id1], self.graphs[id2]))
+                    gts.append(true_ged)
+            if len(preds) >= 2:
+                preds_arr, gts_arr = np.array(preds), np.array(gts)
+                val_mae = float(np.mean(np.abs(preds_arr - gts_arr)))
+                rho = spearmanr(preds_arr, gts_arr)[0] if np.std(preds_arr) > 0 else 0.0
+                if np.isnan(rho):
+                    rho = 0.0
+            else:
+                val_mae, rho = 0.0, 0.0
+
+            history["train_loss"].append(avg_loss)
+            history["val_mae"].append(val_mae)
+            history["val_spearman"].append(rho)
+
+            print(
+                f"Epoch {epoch + 1}/{self.num_epochs}: "
+                f"loss={avg_loss:.6f}, val_mae={val_mae:.4f}, val_rho={rho:.4f}"
             )
 
             if (epoch + 1) % 5 == 0 or epoch == self.num_epochs - 1:

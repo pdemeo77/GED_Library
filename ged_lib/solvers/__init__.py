@@ -69,6 +69,11 @@ except ImportError:
     pass
 
 try:
+    from ged_lib.solvers.neural.gelato import GelatoSolver
+except ImportError:
+    pass
+
+try:
     from ged_lib.solvers.fgwalign import FGWAlignSolver
 except ImportError:
     pass
