@@ -235,6 +235,9 @@ class GEDTrainer:
                 )
             elif self.model.target_mode == "linear":
                 data["target"] = torch.tensor([true_ged / hb]).float().to(self.device)
+            elif self.model.target_mode == "raw":
+                # GraphEdX-style: model predicts the unnormalized GED
+                data["target"] = torch.tensor([float(true_ged)]).to(self.device)
 
         if self._taged is not None:
             from ged_lib.dataset.loader import taged_lookup, taged_mapping_matrix

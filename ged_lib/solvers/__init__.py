@@ -64,6 +64,11 @@ except ImportError:
     pass
 
 try:
+    from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+except ImportError:
+    pass
+
+try:
     from ged_lib.solvers.fgwalign import FGWAlignSolver
 except ImportError:
     pass

@@ -1565,3 +1565,128 @@ class TestSDTEDSolver:
         from ged_lib import list_solvers
 
         assert "sdted" in list_solvers()
+
+
+class TestGraphEdXSolver:
+    """Tests for the GraphEdX solver (Jain et al., NeurIPS 2024, MIT port)."""
+
+    def test_compute_returns_float(self):
+        import torch
+
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+
+        torch.manual_seed(0)
+        s = GraphEdXSolver(num_labels=2, max_node_set_size=8)
+        g1 = nx.Graph([(0, 1), (1, 2)])
+        g2 = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        for g in (g1, g2):
+            for n in g:
+                g.nodes[n]["label"] = "C" if n % 2 == 0 else "N"
+        out = s.compute(g1, g2)
+        assert isinstance(out, float) and out == out  # finite
+
+    def test_forward_tuple_and_gradients(self):
+        import torch
+
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+
+        torch.manual_seed(0)
+        s = GraphEdXSolver(num_labels=2, max_node_set_size=8)
+        g1 = nx.path_graph(3)
+        g2 = nx.path_graph(4)
+        for g in (g1, g2):
+            for n in g:
+                g.nodes[n]["label"] = "C" if n % 2 == 0 else "N"
+        data = nx_to_neural_data(g1, g2, num_labels=2, target_mode="raw")
+        out = s(data)
+        assert isinstance(out, tuple) and out[0].shape == (1,) and out[1].shape == (1,)
+        loss = (out[0] - 2.0) ** 2
+        loss.backward()
+        grads = [
+            p for p in s.parameters() if p.grad is not None and p.grad.abs().sum() > 0
+        ]
+        assert len(grads) > 0
+
+    def test_unlabeled_variant(self):
+        import torch
+
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+
+        torch.manual_seed(0)
+        s = GraphEdXSolver(num_labels=0, max_node_set_size=8)
+        assert s.compute(nx.path_graph(4), nx.path_graph(3)) == s.compute(
+            nx.path_graph(4), nx.path_graph(3)
+        )  # deterministic at eval
+
+    def test_oversize_graph_raises(self):
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+
+        s = GraphEdXSolver(num_labels=0, max_node_set_size=4)
+        with pytest.raises(ValueError, match="max_node_set_size"):
+            s.compute(nx.path_graph(5), nx.path_graph(3))
+
+    def test_learns_toward_true_ged(self):
+        """Quick learnability check on a handful of synthetic pairs."""
+        import random
+
+        import torch
+
+        from ged_lib import FORISolver
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+
+        torch.manual_seed(0)
+        s = GraphEdXSolver(num_labels=2, max_node_set_size=8)
+        fori = FORISolver()
+        pairs = []
+        for seed in range(6):
+            rng = random.Random(seed)
+            a = nx.gnp_random_graph(rng.randint(3, 6), 0.5, seed=seed)
+            b = nx.gnp_random_graph(rng.randint(3, 6), 0.5, seed=seed + 50)
+            for g in (a, b):
+                for n in g:
+                    g.nodes[n]["label"] = rng.choice(["C", "N"])
+            pairs.append((a, b, fori.compute(a, b)))
+        opt = torch.optim.Adam(s.parameters(), lr=1e-3)
+        s.train()
+        for _ in range(200):
+            opt.zero_grad()
+            loss = 0.0
+            for a, b, ged in pairs:
+                d = nx_to_neural_data(a, b, num_labels=2, target_mode="raw")
+                loss = loss + (s(d)[0] - ged) ** 2
+            loss.backward()
+            opt.step()
+        s.eval()
+        mae = sum(abs(s.compute(a, b) - g) for a, b, g in pairs) / len(pairs)
+        assert mae < 3.0, f"model failed to learn (MAE {mae:.2f})"
+
+    def test_trainer_raw_target_integration(self, tmp_path):
+        """GEDTrainer must train GraphEdX with target_mode 'raw'."""
+        import torch
+
+        from ged_lib.solvers.neural.graphedx import GraphEdXSolver
+        from ged_lib.solvers.neural.trainer import GEDTrainer
+
+        torch.manual_seed(0)
+        trainer = GEDTrainer(
+            GraphEdXSolver(num_labels=29, max_node_set_size=20),
+            dataset_name="AIDS",
+            num_epochs=1,
+            batch_size=8,
+            max_pairs=8,
+            save_dir=str(tmp_path / "ckpts"),
+            mapping_loss=False,
+        )
+        # raw target branch: target equals the unnormalized true GED
+        data = trainer._pack_pair(*trainer.train_pairs[0])
+        assert data["target"].item() == trainer.train_pairs[0][2]
+        history = trainer.train()
+        assert len(history["train_loss"]) == 1
+        assert history["train_loss"][0] == history["train_loss"][0]  # finite
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "graphedx" in list_solvers()
