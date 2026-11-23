@@ -101,9 +101,18 @@ IMDB/Linux: download on the office machine before the evaluation.*
       class as the GEDGW fix), monotonicity in t (Lemma 5.2), convergence for
       large t. **MAE 0.0000 on 200 real AIDS pairs (≤10 nodes) vs TaGED
       exact**, t=30 default (upstream hyperparameters.json)
-- [ ] **GraphEdX** (row 18, structlearning/GraphEdX), **DiffGED** (row 16,
-      code in `../ged_upstream_refs/DiffGED/`), **GELATO** (row 17,
-      BorgwardtLab/Gelato)
+- [x] **GraphEdXSolver** (row 18) — DONE 2026-11-23 (`cb93c33`): faithful MIT
+      port of structlearning/GraphEdX (labeled + unlabeled variants, shallow
+      config, GMN pieces vendored w/ Apache 2.0 attribution). GEDTrainer
+      target_mode "raw". 7 tests incl. learnability + trainer integration.
+      NOTE: run `pytest tests -q` at the start of the next session (full
+      suite not re-run after the final fix; expect 134 green).
+- [ ] **GELATO** (row 17): MIT port — clone BorgwardtLab/Gelato next
+- [ ] **ERIC** (NeurIPS'22): paper-based (GED-EXP copy is AGPL)
+- [ ] **DiffGED** (row 16): paper-based — GitHub (piupiupiuu/DiffGED) has NO
+      license; local copy only for output verification. Same author:
+      DiffMatch (VLDB), GEDRanker (NeurIPS'25) — possible future additions.
+- [ ] **GENN-A***: assess (unlicensed local copy, Cython build)
 - [x] **BPSolver** (row 20) — DONE 2026-11-22: faithful Riesen-Bunke 2009 —
       same cost matrix as HungarianSolver but recomputes the TRUE induced
       edit-path cost → certified upper bound (closes the gap left by the
