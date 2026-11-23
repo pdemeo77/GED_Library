@@ -1894,3 +1894,179 @@ class TestGelatoSolver:
         from ged_lib import list_solvers
 
         assert "gelato" in list_solvers()
+
+
+class TestDiffGEDSolver:
+    """Tests for the DiffGED solver (Huang et al. 2025, paper-based impl)."""
+
+    @staticmethod
+    def _solver(**kw):
+        from ged_lib.solvers.neural.diffged import DiffGEDSolver
+
+        kw.setdefault("hidden_dims", (32, 32))
+        kw.setdefault("inference_steps", 5)
+        kw.setdefault("k", 8)
+        return DiffGEDSolver(**kw)
+
+    def test_compute_float_and_upper_bound(self):
+        """Min induced edit cost over k samples bounds exact GED."""
+        import random
+
+        import torch
+
+        from ged_lib import FORISolver
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=3)
+        fori = FORISolver()
+        rng = random.Random(1)
+        for _ in range(3):
+            a = nx.gnp_random_graph(rng.randint(3, 5), 0.5, seed=rng.randint(0, 999))
+            b = nx.gnp_random_graph(rng.randint(3, 5), 0.5, seed=rng.randint(0, 999))
+            for g in (a, b):
+                for n in g:
+                    g.nodes[n]["label"] = n % 3
+            assert s.compute(a, b) >= fori.compute(a, b) - 1e-9
+        s_unlabeled = self._solver(num_labels=1)
+        assert s_unlabeled.compute(nx.path_graph(3), nx.path_graph(4)) >= 0.0
+
+    def test_diffusion_schedule_sanity(self):
+        import numpy as np
+
+        from ged_lib.solvers.neural.diffged import _CategoricalDiffusion, _InferenceSchedule
+
+        d = _CategoricalDiffusion(50)
+        assert d.q_bar.shape == (51, 2, 2)
+        assert np.allclose(d.q_bar[0], np.eye(2))
+        assert np.allclose(d.q_bar.sum(-1), 1.0)  # row-stochastic
+        sched = _InferenceSchedule(1000, 10)
+        t1, t2 = sched(0)
+        assert t1 == 1000 and t2 == 900
+        t1, t2 = sched(9)
+        assert t1 >= 1 and t2 == 0
+
+    def test_forward_tuple(self):
+        import torch
+
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=29)
+        a, b = nx.path_graph(3), nx.path_graph(4)
+        for g in (a, b):
+            for n in g:
+                g.nodes[n]["label"] = "C"
+        data = nx_to_neural_data(a, b, num_labels=29, label_map={"C": 4}, target_mode="raw")
+        out = s(data)
+        assert isinstance(out, tuple) and out[0].shape == (1,)
+        assert out[0].item() >= 0.0
+
+    def test_training_gradients(self):
+        import torch
+        import torch.nn.functional as F
+        from torch_geometric.data import Batch
+
+        from ged_lib.solvers.neural.diffged import _mapping_bce_loss
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=3)
+        s.train()
+        a = nx.Graph([(0, 1), (1, 2)])
+        b = nx.Graph([(0, 1), (1, 2), (2, 3)])
+        for g in (a, b):
+            for n in g:
+                g.nodes[n]["label"] = 0
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+
+        d = nx_to_neural_data(a, b, num_labels=3)
+        gt = torch.zeros(3, 4)
+        gt[torch.arange(3), torch.arange(3)] = 1.0
+        batch = Batch.from_data_list([s._training_data(d, gt)])
+        gt_bits = batch.edge_attr_mapping.squeeze(-1)
+        mapping_batch = batch.batch[batch.edge_index_mapping[0]]
+        t = np.array([100])
+        noisy = s.diffusion.sample(F.one_hot(gt_bits.long(), 2).float(), t, mapping_batch.cpu())
+        logits = s.core(batch, noisy.unsqueeze(-1), torch.tensor([100.0]))
+        loss = _mapping_bce_loss(logits, gt_bits, mapping_batch)
+        loss.backward()
+        grads = [p for p in s.core.parameters() if p.grad is not None and p.grad.abs().sum() > 0]
+        assert len(grads) > 0
+        assert loss.item() == loss.item()  # finite
+
+    def test_learns_toward_true_ged(self):
+        """Diffusion training on identity pairs must drive compute() to 0."""
+        import random
+
+        import torch
+        import torch.nn.functional as F
+        from torch_geometric.data import Batch
+
+        from ged_lib.solvers.neural.diffged import _mapping_bce_loss
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=2, k=16)
+        rng = random.Random(3)
+        pairs = []
+        for seed in range(4):
+            g = nx.gnp_random_graph(rng.randint(4, 6), 0.5, seed=seed)
+            for n in g:
+                g.nodes[n]["label"] = n % 2
+            pairs.append((g, g.copy()))
+        from ged_lib.solvers.neural.data_adapter import nx_to_neural_data
+
+        datas = []
+        for a, b in pairs:
+            n = a.number_of_nodes()
+            d = nx_to_neural_data(a, b, num_labels=2)
+            gt = torch.eye(n)
+            datas.append(s._training_data(d, gt))
+        opt = torch.optim.Adam(s.core.parameters(), lr=1e-3)
+        s.train()
+        for _ in range(120):
+            batch = Batch.from_data_list(datas)
+            gt_bits = batch.edge_attr_mapping.squeeze(-1)
+            mapping_batch = batch.batch[batch.edge_index_mapping[0]]
+            t = np.random.randint(1, s.diffusion.num_steps + 1, len(datas))
+            noisy = s.diffusion.sample(
+                F.one_hot(gt_bits.long(), 2).float(), t, mapping_batch.cpu()
+            )
+            logits = s.core(batch, noisy.unsqueeze(-1), torch.from_numpy(t).float())
+            loss = _mapping_bce_loss(logits, gt_bits, mapping_batch)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        s.eval()
+        maes = [s.compute(a, b) for a, b in pairs]
+        assert sum(maes) / len(maes) < 2.0, f"failed to learn (MAEs {maes})"
+
+    def test_trainer_diffged_integration(self, tmp_path):
+        """GEDTrainer delegates DiffGED to the diffusion branch (synthetic
+        TaGED, CI-safe like TestGelatoSolver)."""
+        import torch
+
+        from ged_lib.solvers.neural.trainer import GEDTrainer
+
+        torch.manual_seed(0)
+        trainer = GEDTrainer(
+            self._solver(num_labels=29),
+            dataset_name="AIDS",
+            num_epochs=1,
+            batch_size=8,
+            max_pairs=4,
+            save_dir=str(tmp_path / "ckpts"),
+            mapping_loss=False,
+        )
+        taged = {}
+        for id1, id2, ged in trainer.train_pairs:
+            n1 = trainer.graphs[id1].number_of_nodes()
+            n2 = trainer.graphs[id2].number_of_nodes()
+            taged[(id1, id2)] = (ged, 1.0, 0.0, 0.0, [list(range(min(n1, n2)))])
+        trainer._taged = taged
+        history = trainer.train()
+        assert len(history["train_loss"]) == 1
+        assert history["train_loss"][0] == history["train_loss"][0]  # finite
+
+    def test_solver_registered(self):
+        from ged_lib import list_solvers
+
+        assert "diffged" in list_solvers()

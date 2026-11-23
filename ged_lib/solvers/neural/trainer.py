@@ -92,6 +92,7 @@ class GEDTrainer:
         self.num_labels = 1
         self._graph_cache: dict = {}  # gid -> {edge_index, features, n, m}
         self._gelato_cache: dict = {}  # gid -> gelato-format Data (see _train_gelato_link)
+        self._diffged_cache: dict = {}  # pair -> training Data (see _train_diffged)
         self._load_data()
 
     def _load_data(self) -> None:
@@ -259,6 +260,8 @@ class GEDTrainer:
         """
         if type(self.model).__name__ == "GelatoSolver":
             return self._train_gelato_link()
+        if type(self.model).__name__ == "DiffGEDSolver":
+            return self._train_diffged()
 
         from ged_lib.solvers.neural.ged_matrix import fixed_mapping_loss
 
@@ -469,6 +472,136 @@ class GEDTrainer:
             preds, gts = [], []
             with torch.no_grad():
                 for id1, id2, true_ged in self.val_pairs[:500]:
+                    preds.append(model.compute(self.graphs[id1], self.graphs[id2]))
+                    gts.append(true_ged)
+            if len(preds) >= 2:
+                preds_arr, gts_arr = np.array(preds), np.array(gts)
+                val_mae = float(np.mean(np.abs(preds_arr - gts_arr)))
+                rho = spearmanr(preds_arr, gts_arr)[0] if np.std(preds_arr) > 0 else 0.0
+                if np.isnan(rho):
+                    rho = 0.0
+            else:
+                val_mae, rho = 0.0, 0.0
+
+            history["train_loss"].append(avg_loss)
+            history["val_mae"].append(val_mae)
+            history["val_spearman"].append(rho)
+
+            print(
+                f"Epoch {epoch + 1}/{self.num_epochs}: "
+                f"loss={avg_loss:.6f}, val_mae={val_mae:.4f}, val_rho={rho:.4f}"
+            )
+
+            if (epoch + 1) % 5 == 0 or epoch == self.num_epochs - 1:
+                self._save_checkpoint(epoch + 1)
+
+        return history
+
+    def _train_diffged(self) -> dict:
+        """DiffGED training loop (paper protocol).
+
+        Per pair: a random diffusion timestep t ~ U[1, T] corrupts the
+        binary optimal-matching bits; the denoiser predicts the clean bits
+        from the pair graph + noisy bits + t; BCE-with-logits loss with
+        negative subsampling (factor 0.5); Adam (upstream lr 1e-3).
+        ``batch_size`` counts graph pairs (upstream 128).
+
+        Requires the TaGED ground truth (optimal matchings as bit
+        targets). Validation: inference MAE on up to 50 val pairs.
+
+        Returns:
+            Dictionary with training history (losses and metrics per epoch).
+        """
+        import torch.nn.functional as F
+        from torch_geometric.data import Batch
+
+        from ged_lib.dataset.loader import taged_lookup
+        from ged_lib.solvers.neural.diffged import _mapping_bce_loss
+
+        if self._taged is None:
+            raise ValueError(
+                "DiffGEDSolver training requires the TaGED ground truth "
+                "(python scripts/download_taged.py)"
+            )
+        model = self.model
+        if self.label_map and model.label_map is None:
+            model.label_map = self.label_map
+
+        def pair_data(id1, id2):
+            """Cached training Data for a pair: (small, large) orientation
+            with the first TaGED optimal matching as ground-truth bits."""
+            key = (min(id1, id2), max(id1, id2))
+            if key in self._diffged_cache:
+                return self._diffged_cache[key]
+            entry = taged_lookup(self._taged, id1, id2)
+            if entry is None or not entry[4]:
+                return None
+            mappings = [m for m in entry[4] if len(m) > 0]
+            if not mappings:
+                return None
+            full = torch.as_tensor(mappings[0], dtype=torch.long)
+            t1 = self._get_graph_tensors(id1)
+            t2 = self._get_graph_tensors(id2)
+            n1, n2 = t1["n"], t2["n"]
+            if full.shape[0] == n1 and n1 <= n2:
+                small, big = t1, t2
+            elif full.shape[0] == n2 and n2 < n1:
+                small, big = t2, t1
+            else:
+                return None
+            data_dict = {
+                "n1": small["n"],
+                "n2": big["n"],
+                "features_1": small["features"],
+                "features_2": big["features"],
+                "edge_index_1": small["edge_index"],
+                "edge_index_2": big["edge_index"],
+            }
+            gt_matrix = torch.zeros(small["n"], big["n"])
+            gt_matrix[torch.arange(small["n"]), full] = 1.0
+            d = model._training_data(data_dict, gt_matrix)
+            self._diffged_cache[key] = d
+            return d
+
+        optimizer = torch.optim.Adam(model.parameters(), lr=self.learning_rate)
+
+        history = {"train_loss": [], "val_mae": [], "val_spearman": []}
+        for epoch in range(self.num_epochs):
+            model.train()
+            np.random.shuffle(self.train_pairs)
+            epoch_loss, n_batches = 0.0, 0
+            for start in range(0, len(self.train_pairs), self.batch_size):
+                chunk = self.train_pairs[start : start + self.batch_size]
+                datas = [d for d in (pair_data(i1, i2) for i1, i2, _ in chunk) if d is not None]
+                if not datas:
+                    continue
+                batch = Batch.from_data_list(datas).to(self.device)
+                gt_bits = batch.edge_attr_mapping.squeeze(-1)
+                mapping_batch = batch.batch[batch.edge_index_mapping[0]]
+                t = np.random.randint(1, model.diffusion.num_steps + 1, len(datas))
+                noisy = model.diffusion.sample(
+                    F.one_hot(gt_bits.long(), num_classes=2).float(),
+                    t,
+                    mapping_batch.cpu(),
+                )
+                logits = model.core(
+                    batch, noisy.to(self.device).unsqueeze(-1),
+                    torch.from_numpy(t).float().to(self.device),
+                )
+                loss = _mapping_bce_loss(logits, gt_bits, mapping_batch)
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+                epoch_loss += loss.item()
+                n_batches += 1
+            avg_loss = epoch_loss / max(n_batches, 1)
+
+            # validation: inference MAE on a few val pairs (the full k
+            # parallel protocol per pair is expensive; cap at 50 pairs)
+            model.eval()
+            preds, gts = [], []
+            with torch.no_grad():
+                for id1, id2, true_ged in self.val_pairs[:50]:
                     preds.append(model.compute(self.graphs[id1], self.graphs[id2]))
                     gts.append(true_ged)
             if len(preds) >= 2:

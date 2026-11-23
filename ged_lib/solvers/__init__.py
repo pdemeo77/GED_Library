@@ -74,6 +74,11 @@ except ImportError:
     pass
 
 try:
+    from ged_lib.solvers.neural.diffged import DiffGEDSolver
+except ImportError:
+    pass
+
+try:
     from ged_lib.solvers.fgwalign import FGWAlignSolver
 except ImportError:
     pass

@@ -118,7 +118,16 @@ IMDB/Linux: download on the office machine before the evaluation.*
       structural-isomorphism alignment started, dominant labels clean
       2=C/3=N/0=O/1=S, rare labels still ambiguous). Our evaluation will
       train via GEDTrainer on our TaGED anyway — see session 21 log.
-- [ ] **DiffGED** (row 16): paper-based (same authors as FiffGED) — GitHub
+- [x] **DiffGED** (row 16) — DONE 2026-11-23: paper-based independent
+      implementation (upstream repo has NO license; local copy kept only for
+      output verification). Binary D3PM diffusion over the n1xn2 matching
+      matrix (GIN+AGNN denoiser, k=100 parallel reverse-diffusion samples,
+      greedy extraction, min induced edit cost = certified upper bound).
+      GEDTrainer branch: random t per pair, noised TaGED-matching bits, BCE
+      with negative subsampling. 7 tests (incl. learnability + CI-safe
+      synthetic-TaGED trainer); suite 150/150. Open: verify outputs vs the
+      authors' local copy on the office machine (train 2-3 epochs).
+- [ ] **DiffGED-verify** (follow-up): paper-based (same authors as FiffGED) — GitHub
       (piupiupiuu/DiffGED) has NO license; local copy only for output
       verification. Paper already in docs/papers/2503.18245v1-DiffGED.pdf.
       NEXT UP (user decision 2026-11-23: focus resources here). Same

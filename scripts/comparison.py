@@ -51,6 +51,7 @@ from ged_lib import (
     GraspSolver,
     GraphEdXSolver,
     GelatoSolver,
+    DiffGEDSolver,
 )
 from ged_lib.solvers.neural.data_adapter import get_num_labels, get_label_map
 from ged_lib.solvers.neural.trainer import GEDTrainer
@@ -183,6 +184,9 @@ def solver_defs(args, num_labels, max_nodes, label_map):
         ),
         "Gelato": neural(
             lambda: GelatoSolver(k=args.gelato_k, label_map=label_map, device=args.device)
+        ),
+        "DiffGED": neural(
+            lambda: DiffGEDSolver(num_labels=num_labels, label_map=label_map, device=args.device)
         ),
     }
     if FGWAlignSolver is not None:

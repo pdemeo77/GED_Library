@@ -39,6 +39,7 @@ __all__ = [
     "GraspSolver",
     "GraphEdXSolver",
     "GelatoSolver",
+    "DiffGEDSolver",
     "GEDSFSolver",
     "FGWAlignSolver",
 ]
@@ -132,6 +133,11 @@ try:
     from ged_lib.solvers.neural.gelato import GelatoSolver
 except ImportError:
     GelatoSolver = None
+
+try:
+    from ged_lib.solvers.neural.diffged import DiffGEDSolver
+except ImportError:
+    DiffGEDSolver = None
 
 try:
     from ged_lib.solvers.sf.gedsf_solver import GEDSFSolver
