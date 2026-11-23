@@ -278,7 +278,6 @@ class TestNeuralSolvers:
     @staticmethod
     def _make_pair(solver_class, num_labels=2, device="cpu", **kwargs):
         """Build a tiny 2-3 node graph pair and run compute()."""
-        import torch
 
         g1 = nx.Graph()
         g1.add_node(0, label=0)
@@ -378,7 +377,6 @@ class TestKBestMatchingFixes:
     def test_root_lb_is_unconstrained(self):
         """Root lower bound must be the full-space bound (|E1-E2| + label term),
         not the best matching's own GED (which disabled the whole search)."""
-        import torch
 
         from ged_lib.solvers.neural.kbest_matching import _GedLowerBound
 

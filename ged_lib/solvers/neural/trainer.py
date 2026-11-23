@@ -7,20 +7,17 @@ Provides a Trainer class that trains any neural GED model on a dataset,
 saving checkpoints and logging metrics.
 """
 
-import os
-import sys
 import time
 from pathlib import Path
 from typing import Optional
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 from scipy.stats import spearmanr, kendalltau
 
 from ged_lib.dataset.loader import load_dataset
-from ged_lib.solvers.neural.data_adapter import nx_to_neural_data, get_num_labels, get_label_map
+from ged_lib.solvers.neural.data_adapter import get_num_labels, get_label_map
 
 
 class GEDTrainer:
