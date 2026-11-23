@@ -123,6 +123,17 @@ IMDB/Linux: download on the office machine before the evaluation.*
       verification. Paper already in docs/papers/2503.18245v1-DiffGED.pdf.
       NEXT UP (user decision 2026-11-23: focus resources here). Same
       author: DiffMatch (VLDB), GEDRanker (NeurIPS'25) — future additions.
+      **Port plan (recon done, session 21)**: core = `src/DiffGED/` only
+      (1729 lines: trainer 816, gedgnn_kbest 363, models 100, layers 85,
+      diffusion_schedulers 55, loss_fn 30, main/params/utils ~280).
+      Built ON GedGNN + k-best matching — both already in ged_lib
+      (`models.py` GedGNNSolver, `kbest_matching.py`, `gedgnn_full.py`):
+      reuse GedGNN encoder + GEDTrainer (target exp + TaGED mapping
+      losses) + nx_to_neural_data. NEW pieces: diffusion scheduler over
+      the matching matrix (55 lines) + their loss (30 lines) + top-k
+      eval protocol (k=100, parallel approach). DiffGED-single ==
+      GedGNN + their k-best. Verify outputs vs local copy (train 2-3
+      epochs on the office machine if reference numbers needed).
 - [ ] **ERIC** (NeurIPS'22): paper-based (GED-EXP copy is AGPL)
 - [ ] **GENN-A***: assess (unlicensed local copy, Cython build)
 - [x] **BPSolver** (row 20) — DONE 2026-11-22: faithful Riesen-Bunke 2009 —
@@ -162,9 +173,18 @@ IMDB/Linux: download on the office machine before the evaluation.*
 
 ### 6. Full evaluation (office machine, week-long, block-based)
 
-- [ ] Make `scripts/comparison.py` CLI-driven (`argparse`: dataset, epochs,
-      max pairs, seed, device) with **resumable per-block JSON output**
-      (one block = solver × dataset; skip blocks whose output exists)
+- [x] `scripts/comparison.py` CLI-driven + resumable (DONE 2026-11-23):
+      `--dataset` (multiple), `--epochs/--test-pairs/--sf-pairs/--seed/
+      --device/--solvers/--force/--gelato-k`; one JSON per block in
+      `results/blocks/<DS>__<solver>.json`; existing blocks skipped,
+      FAILED blocks write nothing (retried on resume); summary table +
+      `results/comparison.json` aggregate. All 22 solver variants
+      included (FORI-exact as reference; GraphEdX S=max(20, dataset
+      max nodes); Gelato with dataset label_map).
+      Smoke: `python scripts/comparison.py --dataset AIDS --solvers HED,BP --test-pairs 5`
+- [ ] Office machine first: `python scripts/download_taged.py` for IMDB +
+      Linux (AIDS already local), then e.g.
+      `python scripts/comparison.py --dataset AIDS IMDB Linux --epochs 20`
 - [ ] 20 epochs / 2000 test pairs / 10k SF pairs per `PLAN_session16.md` (local)
 - [ ] Update `docs/experiment_report.md` with converged results
 
