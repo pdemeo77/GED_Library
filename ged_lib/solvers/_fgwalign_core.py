@@ -247,6 +247,8 @@ def FGWAlign(
     sparse: bool = False,
     light: bool = False,
     device: str = "cpu",
+    early_exit: bool = True,
+    candidate_sink: list | None = None,
 ) -> Tuple[float, torch.Tensor]:
     """Computes the Graph Edit Distance (GED) between two graphs via Optimal Transport.
 
@@ -272,6 +274,20 @@ def FGWAlign(
         If True, use lighter computations, by default False.
     device : str, optional
         Device to run the solver ('cpu' or 'cuda'), by default 'cpu'.
+    early_exit : bool, optional
+        If True (default; faithful to the official implementation, where the
+        early exit is always active and cannot be disabled), stop as soon as
+        ``min_ged <= simple_LB`` or ``pa / topk >= patience``. If False
+        (EM4 "exit-off" coverage protocol), the early exit is disabled and the
+        loop runs the fixed exploration budget of ``patience`` trials x
+        ``topk`` projections (= the h x i projections of the registered
+        configs), so coverage can count all of them.
+    candidate_sink : Optional[list], optional
+        If given, every feasible projected matching is appended to this list
+        as ``(pre_ged, matching_cpu)`` in projection order. ``pre_ged`` is the
+        internal cost estimate of this core (NOT the evaluation cost model);
+        callers re-evaluate candidates in exact cost. Used by the exit-off
+        coverage protocol to dedup edit-sets.
 
     Returns
     -------
@@ -283,6 +299,12 @@ def FGWAlign(
     n1, n2 = g1_adj.shape[0], g2_adj.shape[0]
     n = max(n1, n2)
     trial_num = 1 if patience == 1 else 1000
+    if not early_exit:
+        # DEV (ged_lib, EM4 exit-off): fixed exploration budget = `patience`
+        # trials x `topk` projections = exactly the h x i projections of the
+        # registered config. The official code has no such mode (early exit is
+        # always on). See research_log 2026-11-30 (project FGW-GD).
+        trial_num = patience
 
     # Pad adjacency matrices to have the same size
     g1_adj_padded = torch.nn.functional.pad(
@@ -387,6 +409,12 @@ def FGWAlign(
             else:
                 pre_ged += n - min(n1, n2)
 
+            if candidate_sink is not None:
+                # DEV (ged_lib, EM4): record every feasible projection in
+                # projection order for the exit-off coverage protocol.
+                matching = trans.to_dense() if trans.is_sparse else trans
+                candidate_sink.append((pre_ged, matching.detach().cpu()))
+
             if pre_ged < min_ged:
                 pa = 0
                 min_ged = pre_ged
@@ -394,7 +422,7 @@ def FGWAlign(
             pa += 1
             pi -= trans / (n**2)  # Add penalty based on the previous solution
 
-        if min_ged <= simple_LB or pa / topk >= patience:
+        if early_exit and (min_ged <= simple_LB or pa / topk >= patience):
             break
         i += 0.01 if min_ged > 1e6 else 1
 

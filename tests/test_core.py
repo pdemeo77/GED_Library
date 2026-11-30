@@ -1214,6 +1214,47 @@ class TestFGWAlignSolver:
 
         assert "fgwalign" in list_solvers()
 
+    @staticmethod
+    def _two_node_graph():
+        g = nx.Graph()
+        g.add_node(0)
+        g.add_node(1)
+        g.add_edge(0, 1)
+        return g
+
+    def test_early_exit_on_stops_at_lower_bound(self):
+        """Default (exit-on, official behavior): stops at the first optimum.
+
+        On identical 2-node graphs min_ged = 0 = simple_LB after trial 1, so
+        only the first trial's projections are evaluated (EM4 truncation).
+        """
+        from ged_lib.solvers.fgwalign import FGWAlignSolver
+
+        g = self._two_node_graph()
+        solver = FGWAlignSolver(patience=3, topk=2)  # early_exit=True by default
+        ged, candidates = solver.compute_with_candidates(g, g)
+        assert ged == pytest.approx(0.0)
+        assert len(candidates) == 2  # one trial (topk=2), then early exit
+
+    def test_early_exit_off_collects_full_projection_budget(self):
+        """exit-off (EM4 coverage protocol): exactly patience x topk projections."""
+        from ged_lib.solvers.fgwalign import FGWAlignSolver
+
+        g = self._two_node_graph()
+        solver = FGWAlignSolver(patience=3, topk=2, early_exit=False)
+        ged, candidates = solver.compute_with_candidates(g, g)
+        assert ged == pytest.approx(0.0)
+        assert len(candidates) == 6  # 3 trials x 2 projections, no early stop
+        for pre_ged, matching in candidates:
+            assert pre_ged >= 0
+            assert matching.shape == (2, 2)
+
+    def test_early_exit_default_is_true(self):
+        """The default must preserve the official early-exit behavior."""
+        from ged_lib.solvers.fgwalign import FGWAlignSolver
+
+        assert FGWAlignSolver().early_exit is True
+
 
 class TestFORISolver:
     """Tests for the FORI solver (D'Ascenzo et al., PVLDB 2025, exact ILP)."""

@@ -94,6 +94,11 @@ class FGWAlignSolver(GEDSolver):
         sparse: If True, use sparse matrix operations (for large graphs).
         dataset_name: Dataset name used to load the label map (e.g. "AIDS").
         device: Torch device string, e.g. "cpu" or "cuda".
+        early_exit: If True (default), stop at the first estimate matching the
+            simple lower bound or after ``patience`` trials without improvement
+            (official behavior). If False, run the fixed budget of
+            ``patience`` x ``topk`` projections without stopping early (EM4
+            exit-off protocol, used for mode-coverage measurement).
     """
 
     def __init__(
@@ -106,6 +111,7 @@ class FGWAlignSolver(GEDSolver):
         sparse: bool = False,
         dataset_name: Optional[str] = None,
         device: str = "cpu",
+        early_exit: bool = True,
     ) -> None:
         super().__init__(cost_model)
         self.patience = patience
@@ -114,6 +120,7 @@ class FGWAlignSolver(GEDSolver):
         self.light = light
         self.sparse = sparse
         self.device = device
+        self.early_exit = early_exit
         self._label_map = get_label_map(dataset_name) if dataset_name else None
 
     def compute(self, g1: nx.Graph, g2: nx.Graph) -> float:
@@ -126,11 +133,41 @@ class FGWAlignSolver(GEDSolver):
         Returns:
             Approximate Graph Edit Distance as a non-negative float.
         """
+        ged, _ = self._solve(g1, g2)
+        return ged
+
+    def compute_with_candidates(
+        self, g1: nx.Graph, g2: nx.Graph
+    ) -> tuple[float, list[tuple[float, torch.Tensor]]]:
+        """Compute approximate GED and return all feasible projected matchings.
+
+        Coverage protocol (EM4): pair this method with ``early_exit=False`` to
+        collect the full ``patience`` x ``topk`` projection budget in
+        projection order (the k-extraction rule takes the first k distinct
+        edit-sets in this order). Matchings are binary (n, n) CPU tensors with
+        n = max(n1, n2), indexed over ``sorted(g1.nodes())`` and
+        ``sorted(g2.nodes())`` and padded with dummy rows/columns. The
+        ``pre_ged`` values are FGWAlign's internal cost estimates: candidates
+        must be re-evaluated in exact cost with the single declared cost model.
+
+        Args:
+            g1: First graph.
+            g2: Second graph.
+
+        Returns:
+            Tuple of (approximate GED, [(pre_ged, matching), ...]).
+        """
+        return self._solve(g1, g2, collect_candidates=True)
+
+    def _solve(
+        self, g1: nx.Graph, g2: nx.Graph, collect_candidates: bool = False
+    ) -> tuple[float, list[tuple[float, torch.Tensor]]]:
+        """Shared implementation of compute/compute_with_candidates."""
         n1 = g1.number_of_nodes()
         n2 = g2.number_of_nodes()
 
         if n1 == 0 and n2 == 0:
-            return 0.0
+            return 0.0, []
 
         nodes1 = sorted(g1.nodes())
         nodes2 = sorted(g2.nodes())
@@ -141,6 +178,7 @@ class FGWAlignSolver(GEDSolver):
         lab1 = _nx_to_label_tensor(g1, nodes1, self._label_map)
         lab2 = _nx_to_label_tensor(g2, nodes2, self._label_map)
 
+        candidates: list[tuple[float, torch.Tensor]] = []
         ged, _ = _FGWAlign(
             g1_adj=adj1,
             g2_adj=adj2,
@@ -152,6 +190,8 @@ class FGWAlignSolver(GEDSolver):
             sparse=self.sparse,
             light=self.light,
             device=self.device,
+            early_exit=self.early_exit,
+            candidate_sink=candidates if collect_candidates else None,
         )
 
-        return float(ged)
+        return float(ged), candidates
