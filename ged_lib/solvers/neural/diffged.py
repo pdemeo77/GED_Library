@@ -5,11 +5,16 @@ Reference:
     DiffGED: Computing Graph Edit Distance via Diffusion-based Graph
     Matching. arXiv:2503.18245.
 
-INDEPENDENT, paper-based implementation: the authors' repository
-(piupiupiuu/DiffGED) ships NO license, so no code is copied from it; the
-local snapshot under ``../ged_upstream_refs/DiffGED`` is kept only to
-verify outputs. The implementation follows our library conventions and
-reuses the shared data adapter.
+Provenance (blind-review finding DG-02, 2026-12-26): this module closely
+follows the authors' repository (piupiupiuu/DiffGED — which ships NO
+license) as a renamed semantic transcription adapted to this library's
+conventions and data adapter; an earlier claim of a fully independent,
+paper-only implementation was incorrect. The deviations from the paper
+(the D3PM-uniform Q_t, the reference training loss with negative
+subsampling, the posterior final step) are inherited from that reference
+code — see docs/verification_report.md, "Wave 1". Credit for the
+architecture and hyperparameters belongs to the original authors;
+license permission from them is being sought.
 
 Method (as per the paper):
 
@@ -326,7 +331,7 @@ def _mapping_bce_loss(logits, gt_bits, mapping_batch):
 
 @register_solver("diffged")
 class DiffGEDSolver(NeuralGEDSolver):
-    """DiffGED solver (Huang et al., 2025) — paper-based implementation.
+    """DiffGED solver (Huang et al., 2025) — provenance: see module docstring.
 
     Reverse binary diffusion over the node-matching matrix conditioned on
     the two graphs; ``k`` parallel samples, greedy matching extraction,

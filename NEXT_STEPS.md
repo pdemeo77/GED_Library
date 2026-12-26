@@ -122,9 +122,10 @@ IMDB/Linux: download on the office machine before the evaluation.*
       structural-isomorphism alignment started, dominant labels clean
       2=C/3=N/0=O/1=S, rare labels still ambiguous). Our evaluation will
       train via GEDTrainer on our TaGED anyway — see session 21 log.
-- [x] **DiffGED** (row 16) — DONE 2026-11-23: paper-based independent
-      implementation (upstream repo has NO license; local copy kept only for
-      output verification). Binary D3PM diffusion over the n1xn2 matching
+- [x] **DiffGED** (row 16) — DONE 2026-11-23: ~~paper-based independent
+      implementation~~ **CORRETTA 2026-12-26 (blind-review DG-02)**: è una
+      trascrizione semantica dell'upstream senza licenza, docstring ora
+      veritiera (v. §5a e verification_report "Wave 1"). Binary D3PM diffusion over the n1xn2 matching
       matrix (GIN+AGNN denoiser, k=100 parallel reverse-diffusion samples,
       greedy extraction, min induced edit cost = certified upper bound).
       GEDTrainer branch: random t per pair, noised TaGED-matching bits, BCE
@@ -239,10 +240,13 @@ forbidden by the prompts. Reports land in
       (DiffGED DG-01/DG-05), 1 crash (FORI F1), 1 wrong-values bug
       (SDTED F1, memo depth), 1 budget bug (AppBMao ABM-01), loss/decay
       fixes (DG-04/DG-07).
-- [ ] **DG-02 USER DECISION — DiffGED provenance/licensing**: the blind
-      review proved the code is a renamed transcription of the unlicensed
-      upstream (details + options in `docs/verification_report.md`, Wave 1
-      open items). DG-03/04/06 follow the chosen path.
+- [x] **DG-02 DECIDED (user, 2026-12-26)**: truthful provenance — the
+      diffged.py docstring now credits the authors' repository as a
+      renamed semantic transcription (no license) and lists the inherited
+      paper deviations; the user contacts the authors for permission.
+      Fallback if no answer: re-derive from the paper (aligning DG-03 to
+      Eq. (2), DG-04 to plain BCE, DG-06 to Alg. 3) in a dedicated
+      session. DG-03/04/06 stay documented as reference-code variants.
 - [ ] Wave 2: collect missing paper PDFs (FGWAlign, GedGNN, SimGNN, TaGSim,
       GPN/Noah, EGSC, GREED, Grasp, GED-GW; Riesen-Bunke 2009 + HED are
       paywalled → documentation-only fallback) → write prompts for

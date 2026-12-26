@@ -271,6 +271,12 @@ certified bound.
    authors; (b) re-derive from the paper (which would also align DG-03 to
    Eq. (2), DG-04 to plain BCE, DG-06 to Alg. 3); (c) remove the solver
    from the public repo.
+
+   **DECISION (user, 2026-12-26): option (a).** The module docstring now
+   states the provenance truthfully and credits the original authors; the
+   user is contacting them for license permission. Fallback if they do
+   not respond: option (b) in a dedicated session. DG-03/04/06 remain
+   documented as reference-code variants until then.
 2. BP F1/F2 — obtain the Riesen–Bunke 2009 (IVC 27(7)) PDF to settle the
    ½-factor and star-assignment questions (documentation only).
 3. SDTED F2/F3 — iterative engine / memoized finalize over shared DAG

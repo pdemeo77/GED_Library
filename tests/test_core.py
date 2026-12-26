@@ -2061,7 +2061,7 @@ class TestGelatoSolver:
 
 
 class TestDiffGEDSolver:
-    """Tests for the DiffGED solver (Huang et al. 2025, paper-based impl)."""
+    """Tests for the DiffGED solver (Huang et al. 2025; provenance in module)."""
 
     @staticmethod
     def _solver(**kw):
