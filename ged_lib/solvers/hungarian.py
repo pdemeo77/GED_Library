@@ -9,6 +9,17 @@ This implementation uses a cost-matrix approach where node substitution costs
 are derived from local neighborhood structure, then the Hungarian algorithm
 (scipy.optimize.linear_sum_assignment) finds the optimal assignment.
 The total GED is estimated from the assignment cost plus edge edit costs.
+
+Fidelity note (blind external review, 2026-12-26): the edge-cost entries use
+a degree-difference heuristic at full weight per endpoint — not the local
+optimal edge-star assignment of the 2009 paper (whose exact form, including
+its 1/2 sharing factor, could not be checked: the paper PDF is not in the
+local archive). The returned value is a heuristic estimate, NOT a certified
+bound — it can undercut the true GED (see docs/verification_report.md).
+BPSolver reuses this matrix but recomputes the true induced edit cost, so
+its certified upper bound is unaffected. On graphs with self-loops the
+degree-based estimate is inconsistent (degree counts loops twice, neighbor
+sets exclude them); the BP induced cost handles self-loops correctly.
 """
 
 import numpy as np
@@ -98,20 +109,23 @@ class HungarianSolver(GEDSolver):
 
         C = np.zeros((dim, dim), dtype=np.float64)
 
-        ins_cost = self.cost_model.node_ins_cost(g2, 0)
-        del_cost = self.cost_model.node_del_cost(g1, 0)
-
         for i, u in enumerate(nodes1):
             for j, v in enumerate(nodes2):
                 C[i, j] = self._substitution_cost(g1, g2, u, v, node_map1, node_map2)
 
+        # dummy blocks with per-node costs: a node-dependent CostModel would
+        # be mispriced by a single constant (the old code even passed a fake
+        # node id 0 that might not exist in the graph)
         for i in range(n1):
+            del_cost = self.cost_model.node_del_cost(g1, nodes1[i])
             for j in range(n2, dim):
                 C[i, j] = del_cost + self._edge_deletion_cost(g1, nodes1[i])
 
         for i in range(n1, dim):
             for j in range(n2):
-                C[i, j] = ins_cost + self._edge_insertion_cost(g2, nodes2[j])
+                C[i, j] = self.cost_model.node_ins_cost(
+                    g2, nodes2[j]
+                ) + self._edge_insertion_cost(g2, nodes2[j])
 
         return C
 

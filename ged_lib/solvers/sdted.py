@@ -56,11 +56,17 @@ class SDTEDSolver(BPSolver):
             reappear within k levels of its first occurrence (0 = NT
             shortest-path tree, 1 = 1-NT).
         w: Level weight: edit costs of nodes at depth i are scaled by w**i
-            (1.0 = unweighted, the paper's headline configuration).
+            (default 1.0 = unweighted; the paper's experiments use w=0.5).
     """
 
     def __init__(self, height: int = 10, k: int = 0, w: float = 1.0) -> None:
         super().__init__(cost_model=None)
+        if height < 0:
+            raise ValueError(f"height must be >= 0, got {height!r}")
+        if k < 0:
+            raise ValueError(f"k must be >= 0, got {k!r}")
+        if w <= 0:
+            raise ValueError(f"w must be > 0, got {w!r}")
         self.height = height
         self.k = k
         self.w = w
@@ -116,11 +122,13 @@ class SDTEDSolver(BPSolver):
             return (node.label, children)
 
         def encoding(tree) -> str:
-            """Canonical string encoding (isomorphic subtrees share keys)."""
+            """Canonical string encoding (isomorphic subtrees share keys).
+            repr() keeps distinct label objects distinct (None vs "None",
+            1 vs "1" would collide under str())."""
             label, children = tree
             if not children:
-                return f"({label})"
-            return f"({label}{''.join(encoding(c) for c in children)})"
+                return f"({label!r})"
+            return f"({label!r}{''.join(encoding(c) for c in children)})"
 
         def node_cost(l1, l2, lam):
             return lam * (0.0 if l1 == l2 else 1.0)
@@ -145,7 +153,11 @@ class SDTEDSolver(BPSolver):
             e1, e2 = encoding(t1), encoding(t2)
             if e1 == e2:
                 return 0.0
-            key = (e1, e2)
+            # the cached value depends on the absolute depth (lam = w**depth,
+            # subtree deletion costs at depth+1), so the key must include it
+            # (blind-review finding F1: without depth the memo returned
+            # stale values for every w != 1, incl. the paper's w=0.5)
+            key = (e1, e2, depth)
             if key in memo:
                 return memo[key]
             lam = self.w**depth

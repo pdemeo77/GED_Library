@@ -543,6 +543,13 @@ class GEDTrainer:
             t1 = self._get_graph_tensors(id1)
             t2 = self._get_graph_tensors(id2)
             n1, n2 = t1["n"], t2["n"]
+            if (
+                full.numel() != len(set(full.tolist()))
+                or (full < 0).any()
+                or (full >= max(n1, n2)).any()
+            ):
+                # malformed TaGED mapping: not injective or out of range
+                return None
             if full.shape[0] == n1 and n1 <= n2:
                 small, big = t1, t2
             elif full.shape[0] == n2 and n2 < n1:
@@ -563,7 +570,9 @@ class GEDTrainer:
             self._diffged_cache[key] = d
             return d
 
-        optimizer = torch.optim.Adam(model.parameters(), lr=self.learning_rate)
+        optimizer = torch.optim.Adam(
+            model.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
+        )
 
         history = {"train_loss": [], "val_mae": [], "val_spearman": []}
         for epoch in range(self.num_epochs):

@@ -19,11 +19,14 @@ Method (as per the paper):
   2021) corrupts the bits of an optimal matching with a linear noise
   schedule beta: 1e-4 -> 2e-2 over ``T`` steps; the transition matrix of
   each step is Q_t = (1-beta_t) I + (beta_t / 2) 11^T (uniform
-  stationary).
+  stationary). NOTE (blind-review DG-03): this is the D3PM-uniform
+  variant used by the reference code; the paper's Eq. (2) prescribes the
+  flip matrix with off-diagonal beta_t instead.
 - A GIN + attention-over-candidates network (conditioned on the two
   merged graphs, the noisy bits and the diffusion timestep) is trained
   with BCE-with-logits to denoise the bits back to an optimal matching
-  (negatives randomly subsampled with ratio pos/neg, factor 0.5).
+  (negatives randomly subsampled as in the reference implementation:
+  keep-prob 0.5 + pos/(2*neg); the paper's Alg. 2 states plain BCE).
 - Inference runs the reverse categorical diffusion from random bits for
   ``inference_steps`` steps, ``k`` times in parallel (upstream test
   protocol k=100); each sample yields a binary matrix from which a
@@ -285,9 +288,9 @@ class _DiffGEDCore(nn.Module):
 
 def _mapping_bce_loss(logits, gt_bits, mapping_batch):
     """BCE-with-logits on candidate bits; per pair, all positives are kept
-    plus a random subset of negatives (keep-prob 0.5 * (1 - pos/neg);
-    everything is kept when positives outnumber negatives). Reduced as the
-    sum over pairs of the per-pair mean."""
+    plus a random subset of negatives (upstream ``mapping_loss`` semantics:
+    negatives kept w.p. 0.5 + pos/(2*neg); everything is kept when positives
+    outnumber negatives). Reduced as the sum over pairs of the per-pair mean."""
     loss_fn = nn.BCEWithLogitsLoss(reduction="none")
     element_loss = loss_fn(logits, gt_bits)
 
@@ -299,7 +302,10 @@ def _mapping_bce_loss(logits, gt_bits, mapping_batch):
     num_neg = (num_all - num_pos).clamp(min=1)
 
     keep_all = num_pos >= num_neg  # positives outnumber negatives
-    keep_prob = 0.5 * (1 - num_pos / num_neg).clamp(0, 1)
+    # upstream: drop-prob p = 1 - (p_base + 0.5*(1 - p_base)) with
+    # p_base = pos/neg  ->  keep-prob 1 - p = 0.5 + pos/(2*neg)
+    p_base = (num_pos / num_neg).clamp(0, 1)
+    keep_prob = p_base + 0.5 * (1 - p_base)
     rand_keep = torch.rand_like(gt_bits) < keep_prob[mapping_batch]
     mask = (gt_bits > 0.5) | rand_keep | keep_all[mapping_batch]
 
@@ -425,7 +431,7 @@ class DiffGEDSolver(NeuralGEDSolver):
         """Parallel reverse diffusion; min induced GED over k samples."""
         # smaller graph first (the matching extraction assumes n1 <= n2)
         if data_dict["n1"] > data_dict["n2"]:
-            data_dict = {
+            swapped = {
                 "n1": data_dict["n2"],
                 "n2": data_dict["n1"],
                 "features_1": data_dict["features_2"],
@@ -433,12 +439,25 @@ class DiffGEDSolver(NeuralGEDSolver):
                 "edge_index_1": data_dict["edge_index_2"],
                 "edge_index_2": data_dict["edge_index_1"],
             }
+            if "labels_1" in data_dict:
+                swapped["labels_1"], swapped["labels_2"] = (
+                    data_dict["labels_2"],
+                    data_dict["labels_1"],
+                )
+                swapped["loops_1"], swapped["loops_2"] = (
+                    data_dict["loops_2"],
+                    data_dict["loops_1"],
+                )
+            data_dict = swapped
         n1, n2 = data_dict["n1"], data_dict["n2"]
         if n1 == 0:
             # smaller side empty: insert all nodes and edges of the other
+            # (real self-loops, when provided, are counted separately: the
+            # adapter's edge list carries one artificial self-loop per node)
             ei = data_dict["edge_index_2"]
             edges = int((ei[0] != ei[1]).sum()) // 2
-            return torch.tensor(float(n2 + edges))
+            loops = len(data_dict.get("loops_2", []))
+            return torch.tensor(float(n2 + edges + loops))
 
         pair = self._pair_data(data_dict).to(self.device)
         batch = Batch.from_data_list([pair for _ in range(self.k)])
@@ -465,24 +484,59 @@ class DiffGEDSolver(NeuralGEDSolver):
         matrices[sample_idx, local_src, local_dst] = bits.squeeze(-1)
 
         perm, used_rows = self._greedy_matching(matrices)
-        perm[~used_rows] = 0  # dummy target; row is a deletion anyway
+        if not bool(used_rows.all()):
+            # never expected: the greedy assigns every row; a silent dummy
+            # target would double-assign rows and could break the bound
+            raise RuntimeError("greedy matching failed to assign every row")
 
-        f1 = data_dict["features_1"].to(self.device)
-        f2 = data_dict["features_2"].to(self.device)
+        # node ops: relabels on matched rows + insertions of the n2-n1 extras.
+        # Relabels use the RAW node labels when available: one-hot features
+        # collapse to all-zero rows for labels missing from label_map, which
+        # would silently zero every substitution cost (certified-UB breach,
+        # blind-review finding DG-01).
+        if "labels_1" in data_dict:
+            uniq: dict = {}
+            lab1_idx = torch.tensor(
+                [uniq.setdefault(lab, len(uniq)) for lab in data_dict["labels_1"]],
+                dtype=torch.long,
+            )
+            lab2_idx = torch.tensor(
+                [uniq.setdefault(lab, len(uniq)) for lab in data_dict["labels_2"]],
+                dtype=torch.long,
+            )
+            relabels = (lab1_idx.unsqueeze(0) != lab2_idx[perm]).sum(dim=1)  # (k,)
+        else:
+            f1 = data_dict["features_1"].to(self.device)
+            f2 = data_dict["features_2"].to(self.device)
+            relabels = (~(f1 == f2[perm]).all(dim=-1)).sum(dim=1)  # (k,)
+        feat_diff = relabels + (n2 - n1)
+
+        # edge ops: non-loop edges from the dense adjacencies (directed
+        # counts, hence /2 overall); real self-loops counted separately —
+        # the adapter's edge list cannot distinguish them from the artificial
+        # per-node GIN self-loops (blind-review finding DG-05).
         a1 = self._dense_adj(data_dict["edge_index_1"].to(self.device), n1)
         a2 = self._dense_adj(data_dict["edge_index_2"].to(self.device), n2)
-
-        # node ops: relabels on matched rows + insertions of the n2-n1 extras
-        relabels = (~(f1 == f2[perm]).all(dim=-1)).sum(dim=1)  # (k,)
-        feat_diff = relabels + (n2 - n1)
-        # edge ops: m1 + m2 - 2*common (directed counts, hence /2 overall)
-        # per-sample mapped adjacency: a2_mapped[s] = a2[perm[s]][:, perm[s]]
-        n1 = perm.shape[1]
+        m = perm.shape[1]
         a2_mapped = torch.gather(
-            a2[perm], 2, perm.unsqueeze(1).expand(-1, n1, -1)
-        )  # (k, n1, n1)
+            a2[perm], 2, perm.unsqueeze(1).expand(-1, m, -1)
+        )  # (k, m, m)
         common = (a1.unsqueeze(0) * a2_mapped).sum(dim=(1, 2))
         edge_ops = (a1.sum() + a2.sum() - 2 * common) / 2
+
+        loops1 = data_dict.get("loops_1", [])
+        loops2 = data_dict.get("loops_2", [])
+        if loops1 or loops2:
+            is_loop2 = torch.zeros(n2, dtype=torch.bool, device=perm.device)
+            if loops2:
+                is_loop2[torch.tensor(loops2, dtype=torch.long, device=perm.device)] = True
+            matched_loops = torch.zeros(self.k, dtype=torch.long, device=perm.device)
+            if loops1:
+                l1 = torch.tensor(loops1, dtype=torch.long, device=perm.device)
+                matched_loops = is_loop2[perm[:, l1]].sum(dim=1)  # (k,)
+            edge_ops = edge_ops + (len(loops1) - matched_loops) + (
+                len(loops2) - matched_loops
+            )
         return (feat_diff + edge_ops).min()
 
     def forward(self, data: dict):
@@ -496,6 +550,14 @@ class DiffGEDSolver(NeuralGEDSolver):
         if self._both_empty(g1, g2):
             return 0.0
         data = nx_to_neural_data(g1, g2, num_labels=self.num_labels, label_map=self.label_map)
+        # raw labels / real self-loops for the certified cost: the one-hot
+        # features alone cannot be trusted (labels missing from label_map
+        # collapse to all-zero rows; the GIN edge lists add artificial
+        # self-loops for every node)
+        data["labels_1"] = [g1.nodes[u].get("label") for u in sorted(g1.nodes())]
+        data["labels_2"] = [g2.nodes[v].get("label") for v in sorted(g2.nodes())]
+        data["loops_1"] = [u for u in sorted(g1.nodes()) if g1.has_edge(u, u)]
+        data["loops_2"] = [v for v in sorted(g2.nodes()) if g2.has_edge(v, v)]
         with torch.no_grad():
             cost = self._infer_cost(data).cpu()
         return float(cost.item())

@@ -1387,6 +1387,54 @@ class TestFORISolver:
             checked += 1
         assert checked >= 10, "expected at least 10 small AIDS pairs with TaGED ground truth"
 
+    def test_self_loop_nonleading_index(self):
+        """Loop variables are positional: self-loops on non-leading node
+        indices must not crash (blind-review F1: IndexError before)."""
+        from ged_lib import FORISolver
+
+        s = FORISolver()
+        # loop on node 1 of g1 and node 0 of g2: one loop variable each,
+        # but node index 1 exceeds the loop-variable block size
+        g1 = nx.Graph()
+        g1.add_nodes_from([0, 1])
+        g1.add_edge(1, 1)
+        g2 = nx.Graph()
+        g2.add_node(0)
+        g2.add_edge(0, 0)
+        # map 1 -> 0 (loop kept), delete node 0
+        assert s.compute(g1, g2) == pytest.approx(1.0)
+        # loop on node 2 of a P3 vs loop on node 0: isomorphic up to
+        # relabeling -> 0
+        a = nx.Graph([(0, 1), (1, 2)])
+        a.add_edge(2, 2)
+        b = nx.Graph([(0, 1), (1, 2)])
+        b.add_edge(0, 0)
+        assert s.compute(a, b) == pytest.approx(0.0)
+
+    def test_edge_cost_endpoint_order_canonical(self):
+        """Both orientations of a g2 edge must share one undirected cost
+        (blind-review F2: an order-sensitive edge_sub_cost callable priced
+        the two z variables differently and undercut the true GED)."""
+        from ged_lib import FORISolver
+        from ged_lib.cost import CostModel
+
+        def e_sub(g1, g2, e1, e2):
+            la = g1.nodes[e1[0]].get("label")
+            lb = g2.nodes[e2[0]].get("label")
+            return 0.0 if la == lb else 1.0
+
+        g1 = nx.Graph()
+        g1.add_nodes_from([(0, {"label": "C"}), (1, {"label": "N"})])
+        g1.add_edge(0, 1)
+        g2 = nx.Graph()
+        g2.add_nodes_from([(0, {"label": "N"}), (1, {"label": "C"})])
+        g2.add_edge(0, 1)
+        # the swap mapping is label-consistent, but the edge substitution is
+        # priced via the canonical (min, max) orientation: 1, not the free
+        # reversed-arc variant that the pre-fix ILP could exploit
+        solver = FORISolver(cost_model=CostModel(edge_sub_cost=e_sub))
+        assert solver.compute(g1, g2) == pytest.approx(1.0)
+
 
 class TestAppBMaoSolver:
     """Tests for the App-BMao solver (Xu & Chang 2025, Algorithm 2)."""
@@ -1464,6 +1512,36 @@ class TestAppBMaoSolver:
                 for n in g:
                     g.nodes[n]["label"] = rng.choice(["C", "N"])
             assert app.compute(g1, g2) == pytest.approx(exact.compute(g1, g2))
+
+    def test_leaf_states_never_enter_s(self):
+        """Full mappings are evaluated at generation and must not consume
+        the t budget / beam slots (blind-review ABM-01: for |V(g)| > |V(q)|
+        the skipped leaves wasted iterations — this witness returned 9 at
+        t=3 before the fix, exact is 8)."""
+        from ged_lib import AppBMaoSolver
+
+        q = nx.Graph()
+        q.add_nodes_from([(0, {"label": "B"}), (1, {"label": "A"})])
+        g = nx.Graph()
+        g.add_nodes_from(
+            [
+                (0, {"label": "C"}),
+                (1, {"label": "B"}),
+                (2, {"label": "A"}),
+                (3, {"label": "B"}),
+                (4, {"label": "B"}),
+            ]
+        )
+        g.add_edges_from([(1, 2), (1, 3), (2, 3), (2, 4), (3, 4)])
+        assert AppBMaoSolver(t=3).compute(q, g) == pytest.approx(8.0)
+
+    def test_t_must_be_positive(self):
+        from ged_lib import AppBMaoSolver
+
+        with pytest.raises(ValueError):
+            AppBMaoSolver(t=0)
+        with pytest.raises(ValueError):
+            AppBMaoSolver(t=-3)
 
     def test_solver_registered(self):
         from ged_lib import list_solvers
@@ -1599,6 +1677,51 @@ class TestSDTEDSolver:
         # one edge insertion; SDTED finds the optimum here
         assert sdt.compute(g1, g2) == pytest.approx(1.0)
         assert sdt.compute(g1, g2) >= exact.compute(g1, g2) - 1e-9
+
+    def test_memo_key_includes_depth(self):
+        """The cached SDTED value depends on the absolute depth (lam=w**i,
+        deletion costs at depth+1), so the memo key must include it —
+        otherwise every w != 1 (incl. the paper's w=0.5) can return stale
+        values from another depth (blind-review F1)."""
+        from ged_lib import SDTEDSolver
+
+        a = nx.Graph()
+        nx.add_path(a, [0, 1, 2, 3, 4])
+        a.add_nodes_from([(i, {"label": "a"}) for i in range(5)])
+        b = nx.Graph()
+        nx.add_path(b, [0, 1, 2, 3, 4])
+        b.add_nodes_from([(i, {"label": "b"}) for i in range(5)])
+        sol = SDTEDSolver(height=4, k=0, w=0.5)
+        trees1, trees2, sdted, _ = sol._sdted_engine(a, b)
+        v0 = sdted(trees1[0], trees2[0], 0)
+        v5 = sdted(trees1[0], trees2[0], 5)
+        assert v5 == pytest.approx(0.5**5 * v0)
+
+    def test_label_encoding_no_type_collisions(self):
+        """Canonical encodings use repr(): None vs "None" and 1 vs "1" must
+        not collide into the e1 == e2 zero shortcut (blind-review F4)."""
+        from ged_lib import SDTEDSolver
+
+        a = nx.Graph()
+        a.add_nodes_from([(0, {"label": None}), (1, {"label": "x"})])
+        a.add_edge(0, 1)
+        b = nx.Graph()
+        b.add_nodes_from([(0, {"label": "None"}), (1, {"label": "x"})])
+        b.add_edge(0, 1)
+        sol = SDTEDSolver(height=2, k=0, w=1.0)
+        trees1, trees2, sdted, _ = sol._sdted_engine(a, b)
+        # root labels differ (None != "None"): one weighted relabel at depth 0
+        assert sdted(trees1[0], trees2[0], 0) == pytest.approx(1.0)
+
+    def test_invalid_parameters_raise(self):
+        from ged_lib import SDTEDSolver
+
+        with pytest.raises(ValueError):
+            SDTEDSolver(height=-1)
+        with pytest.raises(ValueError):
+            SDTEDSolver(k=-1)
+        with pytest.raises(ValueError):
+            SDTEDSolver(w=0.0)
 
     def test_solver_registered(self):
         from ged_lib import list_solvers
@@ -2106,6 +2229,50 @@ class TestDiffGEDSolver:
         history = trainer.train()
         assert len(history["train_loss"]) == 1
         assert history["train_loss"][0] == history["train_loss"][0]  # finite
+
+    def test_bound_without_label_map(self):
+        """label_map=None must not silently zero substitution costs (blind
+        review DG-01: unmapped string labels -> all-zero one-hot rows ->
+        compute() returned 0.0 for an exact GED of 3)."""
+        import torch
+
+        from ged_lib import FORISolver
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=29)
+        a = nx.Graph()
+        a.add_nodes_from([(0, {"label": "a"}), (1, {"label": "b"}), (2, {"label": "c"})])
+        a.add_edge(0, 1)
+        a.add_edge(1, 2)
+        b = nx.Graph()
+        b.add_nodes_from([(0, {"label": "x"}), (1, {"label": "y"}), (2, {"label": "z"})])
+        b.add_edge(0, 1)
+        b.add_edge(1, 2)
+        exact = FORISolver().compute(a, b)
+        assert exact == pytest.approx(3.0)
+        assert s.compute(a, b) >= exact - 1e-9
+
+    def test_self_loop_bound(self):
+        """Real self-loops count as edges in the induced cost (blind review
+        DG-05: loops were dropped from the adjacency -> 2.0, exact 3.0)."""
+        import torch
+
+        from ged_lib import FORISolver
+
+        torch.manual_seed(0)
+        s = self._solver(num_labels=29)
+        a = nx.Graph()
+        a.add_nodes_from([(0, {"label": "a"}), (1, {"label": "b"})])
+        a.add_edge(0, 1)
+        a.add_edge(0, 0)
+        b = nx.Graph()
+        b.add_nodes_from([(0, {"label": "a"})])
+        exact = FORISolver().compute(a, b)
+        assert exact == pytest.approx(3.0)
+        assert s.compute(a, b) >= exact - 1e-9
+        # empty smaller side: the bigger graph's loop is inserted as an edge
+        empty = nx.Graph()
+        assert s.compute(empty, a) == pytest.approx(4.0)
 
     def test_solver_registered(self):
         from ged_lib import list_solvers

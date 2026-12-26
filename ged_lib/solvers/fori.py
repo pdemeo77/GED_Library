@@ -1,9 +1,9 @@
 """FORI: exact Graph Edit Distance via ILP with edge orientations.
 
 Reference:
-    D'Ascenzo, M. D., et al. (2025).
-    FORI: Computing the Exact Graph Edit Distance Efficiently.
-    Proc. VLDB Endowment (PVLDB 2025).
+    D'Ascenzo, M. D., Meffert, J., Mutzel, P., & Rossi, A. (2025).
+    Enhancing Graph Edit Distance Computation: Stronger and
+    Orientation-based ILP Formulations. Proc. VLDB Endowment 18(11).
 
 Implements the (FORI) formulation of Fig. 3 (constraints 5a-5g) solved with
 ``scipy.optimize.milp`` (HiGHS branch-and-bound). The formulation starts from
@@ -19,7 +19,10 @@ self-loop of ``g1`` can only substitute a self-loop of ``g2`` on the matched
 node, via ``z_loop[i,k] <= x[i,k]``.
 
 Exact solver: meaningful for small graphs only (variable count is
-``|V1|*|V2| + 2*|E1|*|E2|``).
+``|V1|*|V2| + 2*|E1|*|E2|`` plus ``|L1|*|L2|`` loop variables). HiGHS
+proves optimality with ``mip_rel_gap=0``; its absolute gap tolerance
+(``mip_abs_gap``, default 1e-6, not exposed by scipy.optimize.milp)
+still applies — harmless for integer cost models.
 """
 
 import networkx as nx
@@ -122,17 +125,23 @@ class FORISolver(GEDSolver):
         for a, (i, j) in enumerate(arcs1):
             e1 = (nodes1[i], nodes1[j])
             for b, (kk, ll) in enumerate(arcs2):
-                e2 = (nodes2[kk], nodes2[ll])
+                # both orientations of the same g2 edge must share the
+                # undirected substitution cost, so the endpoints passed to
+                # CostModel are canonicalized (an order-sensitive callable
+                # would otherwise price the two z variables differently)
+                e2 = (nodes2[min(kk, ll)], nodes2[max(kk, ll)])
                 obj[z_idx(a, b)] = (
                     cm.edge_sub_cost(g1, g2, e1, e2)
                     - cm.edge_del_cost(g1, e1)
                     - cm.edge_ins_cost(g2, e2)
                 )
-        for i in loops1:
+        for ii, i in enumerate(loops1):
             e1 = (nodes1[i], nodes1[i])
-            for k in loops2:
+            for kk, k in enumerate(loops2):
                 e2 = (nodes2[k], nodes2[k])
-                obj[zloop_idx(i, k)] = (
+                # loop variables are indexed by their POSITION in
+                # loops1/loops2, not by node index (out-of-bounds otherwise)
+                obj[zloop_idx(ii, kk)] = (
                     cm.edge_sub_cost(g1, g2, e1, e2)
                     - cm.edge_del_cost(g1, e1)
                     - cm.edge_ins_cost(g2, e2)
@@ -184,7 +193,7 @@ class FORISolver(GEDSolver):
         # on the matched node.
         for ii, i in enumerate(loops1):
             for kk, k in enumerate(loops2):
-                add_row([(zloop_idx(i, k), 1.0), (x_idx(i, k), -1.0)], 0.0)
+                add_row([(zloop_idx(ii, kk), 1.0), (x_idx(i, k), -1.0)], 0.0)
 
         r_ind, c_ind, vals = [], [], []
         for r, entries in enumerate(rows):

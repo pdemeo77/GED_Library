@@ -60,6 +60,8 @@ class AppBMaoSolver(GEDSolver):
 
     def __init__(self, t: int = 30) -> None:
         super().__init__(cost_model=None)
+        if t < 1:
+            raise ValueError(f"t must be a positive integer, got {t!r}")
         self.t = t
 
     # ------------------------------------------------------------------ #
@@ -100,8 +102,8 @@ class AppBMaoSolver(GEDSolver):
         Root = q vertex maximizing label rarity (vertex term; the edge-label
         rarity term of the C++ reference vanishes for unlabeled edges), then
         grow connected: popping u adds its untouched neighbors' vertex-label
-        rarity to their weights; ties break on the smaller vertex id, as in
-        the reference (weight, id) heap.
+        rarity to their weights; ties break on the smaller vertex id (our
+        deterministic choice; the C++ reference heap orders by weight only).
         """
         q_n = len(q_labels)
         g_n = len(g_labels)
@@ -260,12 +262,20 @@ class AppBMaoSolver(GEDSolver):
                 lb_child = mc + lam2[r_ind, c_ind].sum() / 2.0
                 if lb_child >= best:
                     break
-                heapq.heappush(s, (lb_child, next(tie), prefix + (int(unmapped_g[u_star]),)))
-                if len(s) > self.t:
-                    # evict the largest lower bound (ties: most recent)
-                    worst = max(s, key=lambda e: (e[0], e[1]))
-                    s.remove(worst)
-                    heapq.heapify(s)
+                if lvl + 1 < q_n:
+                    # only PARTIAL mappings enter S: leaf states are already
+                    # evaluated for ``best`` above and would only waste
+                    # t-budget iterations and beam slots on the pop/skip
+                    # path (blind-review finding ABM-01: fixed-t estimates
+                    # were worse than Algorithm 2's for |V(g)| > |V(q)|)
+                    heapq.heappush(
+                        s, (lb_child, next(tie), prefix + (int(unmapped_g[u_star]),))
+                    )
+                    if len(s) > self.t:
+                        # evict the largest lower bound (ties: most recent)
+                        worst = max(s, key=lambda e: (e[0], e[1]))
+                        s.remove(worst)
+                        heapq.heapify(s)
                 lam2[0, u_star] = _BIG
 
         return float(best)
