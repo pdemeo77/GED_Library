@@ -230,6 +230,8 @@ forbidden by the prompts. Reports land in
       1e-4 would make "exact" only "within gap"); suite 161/161 green after.
 - [ ] User launches ≥2 different models per solver (their LLM subscription;
       one solver per conversation; keep it blind — no repo docs, no hints).
+      Launcher prompt + scripted `opencode run` loop: `verification/opencode.md`
+      (local-only).
 - [ ] Reconciliation (main agent): triage every finding (convergent across
       models = high priority; divergent = manual verification), fix
       confirmed bugs with regression tests, append the public summary to
