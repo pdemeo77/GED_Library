@@ -41,6 +41,10 @@ SESSION_LOG/
 # Local paper PDFs (copyright: keep out of the public repo)
 docs/papers/
 
+# Independent LLM verification kit (local-only: per-device paths in prompts,
+# raw reviewer reports)
+verification/
+
 # Local tooling config (Kilo)
 .kilo/
 kilo.json

@@ -208,6 +208,31 @@ still to recover:
       end-to-end tests; investigate slow tests (`--durations`)
 - [ ] Verify `examples/quickstart.py` runs on a clean clone
 
+### 5a. Independent LLM verification wave 1 (blind, adversarial) — package READY 2026-12-26
+
+Rationale: user policy "stability over completeness" (§How to work).
+Self-contained blind prompts + protocol live in `verification/` (LOCAL-ONLY,
+gitignored — they carry per-device paths). Reviewers get code + paper +
+(when licensed) upstream snapshots only; reading our own conclusions
+(NEXT_STEPS, SESSION_LOG, docs/verification_report.md, AGENTS.md) is
+forbidden by the prompts. Reports land in
+`verification/reports/<solver>__<model>__<date>.md`.
+
+- [x] Wave 1 prompts written: FORI, AppBMao, BP, SDTED, DiffGED
+      (paper-based, no MIT upstream to diff → highest-risk set).
+- [x] Pre-freeze fix: `fori.py` now sets HiGHS `mip_rel_gap=0` (the default
+      1e-4 would make "exact" only "within gap"); suite 161/161 green after.
+- [ ] User launches ≥2 different models per solver (their LLM subscription;
+      one solver per conversation; keep it blind — no repo docs, no hints).
+- [ ] Reconciliation (main agent): triage every finding (convergent across
+      models = high priority; divergent = manual verification), fix
+      confirmed bugs with regression tests, append the public summary to
+      `docs/verification_report.md`, document false positives to avoid
+      re-litigation in the next wave.
+- [ ] Wave 2 prompts (after wave 1): GraphEdX, Gelato, HED + neural core
+      (models/layers/ged_matrix vs `../ged_upstream_refs/` snapshots),
+      hungarian vs priba.
+
 ### 6. Full evaluation (office machine, week-long, block-based)
 
 - [x] `scripts/comparison.py` CLI-driven + resumable (DONE 2026-11-23):

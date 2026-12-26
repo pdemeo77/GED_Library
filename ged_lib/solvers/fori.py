@@ -197,7 +197,12 @@ class FORISolver(GEDSolver):
         ).tocsr()
         constraints = LinearConstraint(a_mat, -np.inf, np.array(ubs))
 
-        options = {"time_limit": self.time_limit} if self.time_limit is not None else None
+        # mip_rel_gap=0 forces HiGHS to prove optimality: the default (1e-4)
+        # would allow returning a solution up to 0.01% above the optimum,
+        # which would break the EXACT guarantee.
+        options: dict = {"mip_rel_gap": 0.0}
+        if self.time_limit is not None:
+            options["time_limit"] = self.time_limit
         res = milp(
             c=obj,
             constraints=constraints,
