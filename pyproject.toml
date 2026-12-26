@@ -31,8 +31,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ot = ["pot>=0.8", "torch>=2.0"]
-neural = ["torch>=2.0", "torch_geometric>=2.5", "pot>=0.8"]
+# torch<2.11: torch 2.11 removed torch.jit.script, which torch_geometric
+# (every release to date) calls at import time → import-time AttributeError.
+# Revisit when torch_geometric ships a torch>=2.11-compatible release.
+ot = ["pot>=0.8", "torch>=2.0,<2.11"]
+neural = ["torch>=2.0,<2.11", "torch_geometric>=2.5", "pot>=0.8"]
 sf = ["scikit-learn>=1.0", "xgboost>=1.5", "lightgbm>=3.0"]
 plot = ["matplotlib>=3.4"]
 dev = ["pytest>=7.0", "ruff>=0.1"]

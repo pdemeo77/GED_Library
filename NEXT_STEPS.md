@@ -196,6 +196,12 @@ still to recover:
 
 ### 5. Code quality phases (P2/P3/P4)
 
+- [x] CI dependency incident (2026-12-26): unpinned CI broke when torch
+      2.11 (released after Nov 30) removed `torch.jit.script`, which
+      torch_geometric calls at import → collection error in CI (exposed by
+      docs-only pushes; local torch 2.10 only deprecates it). Fixed with a
+      `torch>=2.0,<2.11` bound in the `ot`/`neural` extras — known-good
+      combo: torch 2.10 + PyG 2.7. Revisit when PyG is torch-2.11-safe.
 - [ ] P2: shared `_GINBackbone` extraction review after fix wave; unified
       label-map utility; export `GEDTrainer`; `GEDSFSolver`/`FGWAlignSolver`
       in `__all__` only when the import succeeds; `requires_fit` contract

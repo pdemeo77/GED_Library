@@ -15,9 +15,9 @@ jobs:
           python-version: "3.11"
       - name: Install ruff
         run: python -m pip install ruff
-        # Report-only for now: the 37 pre-existing errors are cleaned up in
-        # roadmap phase P4.1, after which --exit-zero is removed and this
-        # job becomes a blocking gate.
+        # Report-only for now: the 49 pre-existing errors (2026-12-26 count)
+        # are cleaned up in roadmap phase P4.1, after which --exit-zero is
+        # removed and this job becomes a blocking gate.
       - name: Lint (report-only until P4.1)
         run: ruff check . --exit-zero
 
