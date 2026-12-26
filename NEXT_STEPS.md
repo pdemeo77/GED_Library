@@ -4,8 +4,9 @@
 > on any device) should start here. Update this file when work is completed or
 > priorities change. Detailed context lives in the referenced files.
 
-**Last updated:** 2026-11-23 (session 21)
-**Repo state:** public, CI green (pytest 3.10/3.11/3.12 + ruff report-only)
+**Last updated:** 2026-12-26 (session 22)
+**Repo state:** public, CI green (pytest 3.10/3.11/3.12 + ruff report-only);
+local full suite 161/161 in ~70 s (2026-12-26); ruff: 49 errors (report-only)
 
 ---
 
@@ -105,8 +106,6 @@ IMDB/Linux: download on the office machine before the evaluation.*
       port of structlearning/GraphEdX (labeled + unlabeled variants, shallow
       config, GMN pieces vendored w/ Apache 2.0 attribution). GEDTrainer
       target_mode "raw". 7 tests incl. learnability + trainer integration.
-      NOTE: run `pytest tests -q` at the start of the next session (full
-      suite not re-run after the final fix; expect 134 green).
 - [x] **GELATO** (row 17) — DONE 2026-11-23: faithful MIT port of
       BorgwardtLab/Gelato (LinkGNN + greedy/k-ensemble autoregressive
       inference + sub-problem link training in GEDTrainer; torch_scatter
@@ -130,7 +129,8 @@ IMDB/Linux: download on the office machine before the evaluation.*
 - [ ] **DiffGED-verify** (follow-up): paper-based (same authors as FiffGED) — GitHub
       (piupiupiuu/DiffGED) has NO license; local copy only for output
       verification. Paper already in docs/papers/2503.18245v1-DiffGED.pdf.
-      NEXT UP (user decision 2026-11-23: focus resources here). Same
+      NEXT UP (user decision 2026-11-23; 2026-11-30 note: the FGW-GD EM4
+      commit took priority first — see §4a — still queued). Same
       author: DiffMatch (VLDB), GEDRanker (NeurIPS'25) — future additions.
       **Port plan (recon done, session 21)**: core = `src/DiffGED/` only
       (1729 lines: trainer 816, gedgnn_kbest 363, models 100, layers 85,
@@ -167,6 +167,28 @@ IMDB/Linux: download on the office machine before the evaluation.*
       authors — use in the verification phase to cross-check FORI (and all
       solvers) against independent published optima.
 
+### 4a. FGWAlign EM4 + graph-disjoint split ✅ DONE 2026-11-30 (`2884e0c`) — session log PENDING
+
+Committed from another machine (author `pasquale_77`; CI green; suite 161);
+no session log — facts below reconstructed from the commit, protocol context
+still to recover:
+
+- [x] `FGWAlignSolver`/`_fgwalign_core`: `early_exit` flag. True (default) =
+      official upstream behavior (early stop at simple_LB or patience);
+      False = fixed exploration budget of patience × topk projections
+      ("EM4 exit-off coverage protocol"). `compute_with_candidates()`
+      returns every feasible projection in projection order.
+- [x] `ged_lib/dataset/split.py`: deterministic graph-disjoint 60/20/20
+      split (seed 20261119, "EM5/EM8 of the frozen FGW-GD Stage 1
+      pre-registration"); a pair is kept only when both endpoints fall in
+      the same split. NOT the 80/20 pair split of scripts/comparison.py.
+- [x] Tests: `tests/test_split.py` + early_exit tests in `test_core.py`
+      (suite now 161).
+- [ ] **OPEN — recover context**: the frozen "FGW-GD Stage 1
+      pre-registration" document (EM numbering, full protocol) is NOT in
+      this repo — likely on the office machine. Once found: write the
+      missing 2026-11-30 session log and record the EM plan here.
+
 ### 5. Code quality phases (P2/P3/P4)
 
 - [ ] P2: shared `_GINBackbone` extraction review after fix wave; unified
@@ -174,7 +196,8 @@ IMDB/Linux: download on the office machine before the evaluation.*
       in `__all__` only when the import succeeds; `requires_fit` contract
 - [ ] P3: trainer shuffle + seed, LR scheduler, upstream training protocol
       (delta graphs, batch, weight decay) — decide per-solver
-- [ ] P4.1: clean the 37 ruff errors, then make lint a blocking CI gate
+- [ ] P4.1: clean the 49 ruff errors (2026-12-26 count; 5 auto-fixable), then
+      make lint a blocking CI gate
       (remove `--exit-zero` in `ci.yml`)
 - [ ] P4.2: GEDTrainer smoke test, failing-solver evaluation test, IMDB/Linux
       end-to-end tests; investigate slow tests (`--durations`)
@@ -194,6 +217,9 @@ IMDB/Linux: download on the office machine before the evaluation.*
 - [ ] Office machine first: `python scripts/download_taged.py` for IMDB +
       Linux (AIDS already local), then e.g.
       `python scripts/comparison.py --dataset AIDS IMDB Linux --epochs 20`
+      (status 2026-12-26: TaGED AIDS present on this laptop; IMDB/Linux NOT
+      downloaded; laptop is CPU-only — torch 2.10+cpu — neural blocks belong
+      on the office GPU machine; `results/` still holds only the HED/BP smoke)
 - [ ] 20 epochs / 2000 test pairs / 10k SF pairs per `PLAN_session16.md` (local)
 - [ ] Update `docs/experiment_report.md` with converged results
 
