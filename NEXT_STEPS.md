@@ -13,6 +13,11 @@ local full suite 161/161 in ~70 s (2026-12-26); ruff: 49 errors (report-only)
 ## How to work on this project
 
 - Read `AGENTS.md` (project context) and this file before touching code.
+- **Stability over completeness** (user policy, re-stated 2026-12-26): the library
+  supports papers in progress and will never chase every new solver. Add a solver
+  only when its source is available under a compatible license; correctness, tests
+  and independent verification take strict priority over coverage. Budget
+  verification time (incl. external-LLM adversarial review) as first-class work.
 - After each work session, append a log file to `SESSION_LOG/` (local) and
   update this file. Commit early, commit often; CI must stay green.
 - Algorithm-fidelity findings and fix references: `docs/verification_report.md`.
