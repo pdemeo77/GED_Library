@@ -165,9 +165,11 @@ IMDB/Linux: download on the office machine before the evaluation.*
       9 tests incl. config sweep bound checks; **MAE 1.38 vs BP 1.88** on 200
       real AIDS pairs. NOTE: on random synthetic graphs height=1 beats h=10
       (deep random labels add noise) — height matters per-dataset.
-- [ ] Wave 2 (post-evaluation): ERIC, GENN-A* (all in GED-EXP). GELATO is
-      NEURAL (GNN autoregressive, ICLR'26) — needs training, budget a long
-      session. GraphEdX (row 18), DiffGED (row 16) neural likewise.
+- [ ] ~~Wave 2 solver additions: ERIC, GENN-A*~~ **FROZEN (user,
+      2026-12-26)**: no new solvers until the §6 evaluation + improvement
+      cycle completes — then reassess ERIC / GENN-A* / DiffMatch /
+      GEDRanker strictly under the How-to policy (source available +
+      compatible license).
 - [x] **ExactGED paper** (D'Ascenzo et al., `docs/papers/ExactGED_cameraready.pdf`):
       ILP benchmarking + PUBLISHED OPTIMAL SOLUTIONS DATASET by the FORI
       authors — use in the verification phase to cross-check FORI (and all
@@ -213,7 +215,10 @@ still to recover:
       (remove `--exit-zero` in `ci.yml`)
 - [ ] P4.2: GEDTrainer smoke test, failing-solver evaluation test, IMDB/Linux
       end-to-end tests; investigate slow tests (`--durations`)
-- [ ] Verify `examples/quickstart.py` runs on a clean clone
+- [x] Verify `examples/quickstart.py` runs on a clean clone — DONE
+      2026-12-26: fresh GitHub clone → dataset load (617 graphs),
+      hungarian eval, GED-GW, GEDIOT 1-epoch training + checkpoint all
+      run end-to-end
 
 ### 5a. Independent LLM verification wave 1 (blind, adversarial) — package READY 2026-12-26
 
@@ -274,8 +279,14 @@ forbidden by the prompts. Reports land in
 
 ### 7. Later / optional
 
+- **Strategy (user, 2026-12-26): evaluation-driven improvement** — run and
+  test what exists, improve it based on successes/failures, and only
+  gradually expand the solver offering. New-solver additions and the
+  literature scan are FROZEN until §6 + wave-2 verification + the
+  improvement cycle complete.
 - Naima tracker trial on this repo (after fix wave stabilizes)
-- Literature scan for recent (2025–2026) GED algorithms to add
+- Literature scan for recent (2025–2026) GED algorithms to add — frozen,
+  see strategy above
 - `CITATION.cff` + README badges (CI status)
 
 ---
