@@ -232,6 +232,53 @@ Additional findings from the second reviewer (to include in the fix wave):
 - [x] Blind cross-verification by independent second reviewer (2026-11-20)
 - [x] Fix wave A+B applied with 18 regression tests (2026-11-21; commits
       66e0f0d, 3afd83e, 83c6371, f41a406)
-- [ ] TaGED integration (richer ground truth: mappings + decomposed GEDs)
-- [ ] Property-based tests with exact GED (networkx now; FORI later)
-- [ ] HED port (row 14) and FORI exact solver (row 15)
+- [x] TaGED integration (2026-11-21) — richer ground truth (mappings)
+- [x] Property-based tests with exact GED (FORI as oracle, 2026-11-22)
+- [x] HED, FORI, BP, SDTED, App-BMao, GraphEdX, Gelato, DiffGED added
+      and verified (2026-11-21..23)
+
+---
+
+## Wave 1 — blind external LLM review, reconciliation (2026-12-26)
+
+Protocol: five self-contained blind prompts (`verification/`, local-only);
+the reviewers got code + paper (+ licensed upstream where applicable) only
+— no access to this report, NEXT_STEPS or session logs. One model per
+solver (five different models). Raw reports: `verification/reports/`
+(local). Every finding was reproduced or refuted with a probe BEFORE any
+fix; each fix carries a regression test; suite 170/170 green.
+
+| Solver (model) | Verdict | Confirmed findings → dispositions |
+|---|---|---|
+| FORI (Hy4.1 Flash) | FAITHFUL-WITH-CAVEATS | **F1 MAJOR**: loop variables indexed by node id instead of position → `IndexError` whenever a loop node's id ≥ the loop count (85/196 exhaustive loop configs crashed) — FIXED (positional indexing; crash case now returns exact 1.0). **F2 MINOR**: oriented-arc tuples let order-sensitive `edge_sub_cost` callables price the two z variables of one undirected edge differently (FORI 0.0 vs undirected GED 1.0) — FIXED ((min,max) canonicalization). F4 NIT wrong paper title — FIXED. F3 NIT HiGHS `mip_abs_gap` 1e-6 remains (not exposed by scipy) — documented. 700+ brute-force pairs clean otherwise; 15/15 TaGED AIDS. |
+| App-BMao (Deepseek V4.1) | FAITHFUL-WITH-CAVEATS | **ABM-01 MAJOR**: leaf (full-mapping) states entered S and later hit the pop/skip path, wasting t-budget iterations and beam slots when \|V(g)\|>\|V(q)\| (witness: exact 8, t=3 → 9) — FIXED (only partial states pushed; t=3 → 8; the first fix attempt also skipped the LAP re-forbidding line and regressed t=50 to 9 — corrected, t=50 → 8). ABM-02 MINOR t≤0 silently → inf — FIXED (ValueError). ABM-03 NIT tie-break docstring — FIXED. Bound never violated (reviewer: 3,255-prefix admissibility audit, 1,500-pair hunt, all t=1000 exact). |
+| BP (Claude Haiku 5.5) | FAITHFUL-WITH-CAVEATS | Guarantee re-verified: 1,500 random pairs, 0 violations; concrete hungarian-not-a-bound counterexample (GED 5, hungarian 4, BP 5). F1/F2 MAJOR\* (matrix uses a degree heuristic at full weight, not the paper's local star assignment; ½ sharing factor unverifiable — the 2009 IVC PDF is not available) — DOCUMENTED in `hungarian.py` (estimate-only; BP's certified bound unaffected). F4 MINOR fake node id 0 in dummy costs — FIXED (per-node). F5 MINOR self-loop estimate inconsistency — documented. F3 (mixed-type node ids) — accepted limitation (library contract: int ids). |
+| SDTED (LongCat2.5) | FAITHFUL-WITH-CAVEATS | **F1 MAJOR**: Sec. 4.4 memo key `(e1,e2)` omitted the absolute depth while cached values scale with `w**depth` → stale distances for every w≠1, including the paper's own w=0.5 (probe: 1.9375 returned where 0.5^5·1.9375 is correct; end-to-end 4.0 vs exact 2.0) — FIXED (key = `(e1,e2,depth)`; default w=1 unaffected, so past AIDS numbers stand). F4 NIT str() label collisions (None vs "None", 1 vs "1") — FIXED (repr()). F5 NIT docstring called w=1 the paper's headline — FIXED (paper experiments: w=0.5). F7 param validation — FIXED. F2/F3 (RecursionError ≈ height>500; exponential finalize re-expansion defeats the cache) → perf backlog. Bound held on 35,400+ adversarial checks incl. w<1, w>1. |
+| DiffGED (Qwen3.8-Flash) | FAITHFUL-WITH-CAVEATS | **DG-01 CRITICAL**: with the default `label_map=None`, unmapped labels collapse to all-zero one-hot rows and the induced cost's relabel term silently became 0 (compute() = 0.0, exact 3.0 — certified-UB breach on a reachable public-API path) — FIXED (cost uses raw node labels; model features unchanged). **DG-05 MAJOR**: real self-loops dropped from the adjacency (2.0 vs exact 3.0) — FIXED (loops counted as edges, also in the empty-side branch). **DG-04 MAJOR**: our negative-subsampling keep-prob `0.5·(1−pos/neg)` inverted the direction of the reference `mapping_loss` (`0.5+pos/(2·neg)`) — FIXED to the reference semantics. DG-07 weight decay silently dropped — FIXED. DG-08 dead double-assignment fallback — FIXED (hard raise). DG-12 TaGED mapping guard — FIXED. DG-03 (Q_t off-diag β/2 vs paper Eq. (2) β) and DG-06 (posterior final step vs Alg. 3) — documented as reference-code variants (see open items). DG-11 stochastic inference — documented. |
+
+\* BP F1/F2 are "major" only for paper-fidelity claims, not for the
+certified bound.
+
+### Open items after wave 1
+
+1. **DG-02 — DiffGED provenance/licensing (USER DECISION PENDING).** The
+   module docstring claims an independent paper-based implementation, but
+   the reviewer's side-by-side (spot-checked: identical
+   `_ScalarEmbeddingSine`, `_AGNN` Linear names P/Q/R/U/V, LayerNorm+SiLU
+   out_layer, even a deleted upstream comment) shows a renamed semantic
+   transcription of the UNLICENSED upstream repository. Options:
+   (a) correct the provenance statement and resolve the license with the
+   authors; (b) re-derive from the paper (which would also align DG-03 to
+   Eq. (2), DG-04 to plain BCE, DG-06 to Alg. 3); (c) remove the solver
+   from the public repo.
+2. BP F1/F2 — obtain the Riesen–Bunke 2009 (IVC 27(7)) PDF to settle the
+   ½-factor and star-assignment questions (documentation only).
+3. SDTED F2/F3 — iterative engine / memoized finalize over shared DAG
+   nodes (performance; does not affect results).
+4. Wave 2 — external review of the ported solvers (licensed upstreams:
+   GraphEdX, Gelato, HED, hungarian, and the neural core vs snapshots).
+   Missing paper PDFs to collect first: FGWAlign (Tang et al. 2024),
+   GedGNN (Piao 2023), SimGNN (arXiv), TaGSim, GPN/Noah (ICDE'21),
+   EGSC (NeurIPS'21), GREED (NeurIPS'22), Grasp, GED-GW (arXiv:2412.18857).
+   Riesen–Bunke 2009 and HED (PR 2015) are paywalled — documentation-only
+   fallback (as done for BP in wave 1).

@@ -228,18 +228,25 @@ forbidden by the prompts. Reports land in
       (paper-based, no MIT upstream to diff → highest-risk set).
 - [x] Pre-freeze fix: `fori.py` now sets HiGHS `mip_rel_gap=0` (the default
       1e-4 would make "exact" only "within gap"); suite 161/161 green after.
-- [ ] User launches ≥2 different models per solver (their LLM subscription;
-      one solver per conversation; keep it blind — no repo docs, no hints).
-      Launcher prompt + scripted `opencode run` loop: `verification/opencode.md`
-      (local-only).
-- [ ] Reconciliation (main agent): triage every finding (convergent across
-      models = high priority; divergent = manual verification), fix
-      confirmed bugs with regression tests, append the public summary to
-      `docs/verification_report.md`, document false positives to avoid
-      re-litigation in the next wave.
-- [ ] Wave 2 prompts (after wave 1): GraphEdX, Gelato, HED + neural core
-      (models/layers/ged_matrix vs `../ged_upstream_refs/` snapshots),
-      hungarian vs priba.
+- [x] Wave 1 launched 2026-12-26 (evening): one model per solver — five
+      different models (Hy4.1 Flash, Deepseek V4.1, Claude Haiku 5.5,
+      LongCat2.5, Qwen3.8-Flash) instead of ≥2 per solver. Raw reports in
+      `verification/reports/` (local).
+- [x] Reconciliation DONE 2026-12-26: every finding reproduced or refuted
+      by a probe BEFORE fixing; 9 regression tests; suite 170/170; public
+      summary + per-finding dispositions in the "Wave 1" section of
+      `docs/verification_report.md`. Highlights: 2 bound violations fixed
+      (DiffGED DG-01/DG-05), 1 crash (FORI F1), 1 wrong-values bug
+      (SDTED F1, memo depth), 1 budget bug (AppBMao ABM-01), loss/decay
+      fixes (DG-04/DG-07).
+- [ ] **DG-02 USER DECISION — DiffGED provenance/licensing**: the blind
+      review proved the code is a renamed transcription of the unlicensed
+      upstream (details + options in `docs/verification_report.md`, Wave 1
+      open items). DG-03/04/06 follow the chosen path.
+- [ ] Wave 2: collect missing paper PDFs (FGWAlign, GedGNN, SimGNN, TaGSim,
+      GPN/Noah, EGSC, GREED, Grasp, GED-GW; Riesen-Bunke 2009 + HED are
+      paywalled → documentation-only fallback) → write prompts for
+      GraphEdX, Gelato, HED, hungarian + neural core vs snapshots.
 
 ### 6. Full evaluation (office machine, week-long, block-based)
 
